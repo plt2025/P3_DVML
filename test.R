@@ -1,0 +1,1 @@
+# Dette er en test. Hvis det læses på GitHub så har jeg lykkedes med at lave en R-fil via Rstudio.
