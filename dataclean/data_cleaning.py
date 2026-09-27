@@ -51,3 +51,8 @@ print(df.isna().sum())
 #print(df.head())
 print(df.info)
 
+cleaned_fil = Path.home() / "Downloads" / "medicintilskud_cleaned.parquet"
+
+df.to_parquet(cleaned_fil, index=False)
+
+print(f"Cleaned data saved to: {cleaned_fil}")
