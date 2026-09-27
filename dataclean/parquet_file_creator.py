@@ -10,7 +10,7 @@ print("Indlæser Excel-fil (dette tager lidt tid første gang)...")
 # 2. Læs Excel-filen og fjern tomme rækker/kolonner
 df = Path
 df = pd.read_excel(excel_fil, header=6)
-df = df.iloc[:, 2:]
+df = df.iloc[:, 1:]
 df.columns = df.columns.str.lower()
 
 # 3. Gem som Parquet
