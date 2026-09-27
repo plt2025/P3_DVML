@@ -1,0 +1,53 @@
+# Tabel 3B fra medicintilskud
+# Data cleaning
+import pandas as pd
+from pathlib import Path
+
+# Henter filen fra Downloads
+fil = Path.home() / "Downloads" / "medicintilskud_raw.parquet"
+
+# Laver en dataframe ud fra filen uden de første 6 rækker, da de er tomme
+df = pd.read_parquet(fil)
+
+# Fjerner rækker med tommefelter (omkring 2000 rækker fjernet)
+df = df.dropna()
+
+# Slet de to første kolonner, da de er tomme
+df = df.iloc[:, 2:]
+
+# Lave alle kategorisk data til små bogstaver
+
+# Vis alle kolonner
+pd.set_option("display.max_columns", None) # Ingen grænse for antallet af kolonner Pandas må vise
+pd.set_option("display.width", None) # Ingen grænse for den samlede skærmbredde
+
+# Alle kolonne navne med små bogstaver
+df.columns = df.columns.str.lower()
+
+# tjek datatyper
+print(df.dtypes)
+
+# tjek ens rækker. 2 ens rækker vil tælle 1
+print (f"Antal ens rækker i alt: {df.duplicated().sum()}")
+
+# tjek for negative værdier eller usandsynlige værdier
+tal_kolonner = [
+    'omsætning, kr.',
+    'egenbetaling, kr.',
+    'mængdesalg',
+    'pris, kr. pr. solgt enhed'
+]
+
+# Tæl hvor mange negative værdier der er i hver kolonne
+negative_counts = (df[tal_kolonner] < 0).sum()
+print("Antal negative værdier:")
+print(negative_counts)
+
+# tjekker tommefelter i hver kolonne
+print("Antal tomme felter i hver kolonne:")
+print(df.isna().sum())
+
+# printer de første fem datarækker
+#print(df.head())
+print(df.info)
+
