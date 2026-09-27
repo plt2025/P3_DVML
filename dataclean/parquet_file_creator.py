@@ -2,7 +2,7 @@ import pandas as pd
 from pathlib import Path
 
 # Stier til dine filer
-excel_fil = Path.home() / "Downloads" / "medicintilskud.xlsx"
+excel_fil = Path.home() / "Downloads" / "medicintilskud-juni-2026-udgivet-08092026.xlsx"
 parquet_fil = Path.home() / "Downloads" / "medicintilskud_raw.parquet"
 
 print("Indlæser Excel-fil...")
