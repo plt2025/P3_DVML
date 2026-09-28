@@ -23,10 +23,10 @@ pd.set_option("display.width", None) # Ingen grænse for den samlede skærmbredd
 df.columns = df.columns.str.lower()
 
 # tjek datatyper
-#print(df.dtypes)
+print(df.dtypes)
 
 # tjek ens rækker. 2 ens rækker vil tælle 1
-#print (f"Antal ens rækker i alt: {df.duplicated().sum()}")
+print (f"Antal ens rækker i alt: {df.duplicated().sum()}")
 
 # tjek for negative værdier eller usandsynlige værdier
 tal_kolonner = [
@@ -38,16 +38,33 @@ tal_kolonner = [
 
 # Tæl hvor mange negative værdier der er i hver kolonne
 negative_counts = (df[tal_kolonner] < 0).sum()
-#print("Antal negative værdier:")
-#print(negative_counts)
+print("Antal negative værdier:")
+print(negative_counts)
 
 # tjekker tommefelter i hver kolonne
-#print("Antal tomme felter i hver kolonne:")
-#print(df.isna().sum())
+print("Antal tomme felter i hver kolonne:")
+print(df.isna().sum())
 
 # printer de første fem datarækker
-
 print(df.head())
+
+# Find alle numeriske kolonner
+numeriske_kolonner = df.select_dtypes(include='number').columns
+
+# fjerner en outlier, hvor prisen af en solgt enhed var -8.053312e+15 kr.
+df = df.drop(407153)
+
+# Vis top 3 højeste og laveste værdier for hver numerisk kolonne
+for kolonne in numeriske_kolonner:
+    print(f"\n{'=' * 50}")
+    print(f"Kolonne: {kolonne}")
+
+    print("\nTop 3 højeste værdier:")
+    print(df.nlargest(3, kolonne)[[kolonne]])
+
+    print("\nTop 3 laveste værdier:")
+    print(df.nsmallest(3, kolonne)[[kolonne]])
+
 
 # Save cleaned dataframe
 cleaned_fil = Path.home() / "Downloads" / "medicintilskud_cleaned.parquet"
