@@ -1,29 +1,13 @@
 import pandas as pd
-from pathlib import Path
-
-# Stier til dine filer
-excel_fil = Path.home() / "Downloads" / "medicintilskud-juni-2026-udgivet-08092026.xlsx"
-parquet_fil = Path.home() / "Downloads" / "medicintilskud_raw.parquet"
-
-print("Indlæser Excel-fil...")
+from datetime import date
 
 # Læs Excel-filen
-df = pd.read_excel(
-    excel_fil,
-    header=6
-)
+df = pd.read_excel("data/medicintilskud-juni-2026-udgivet-08092026.xlsx", sheet_name="Tabel 3B - Produktnavn, Region", header=6, usecols="B:R")
 
-# Fjern den første kolonne
-df = df.iloc[:, 1:]
-
-# Kontroller antal kolonner
-print("Antal kolonner:", len(df.columns))
-print("Kolonner:")
-print(df.columns.tolist())
+# Size tjek
+df.info()
+pd.set_option("display.max_columns", 20)
 
 # Gem som Parquet
-df.to_parquet(parquet_fil, index=False)
-
-print(f"Succes! Filen er oprettet og gemt som: {parquet_fil}")
-
-# pip install pyarrow for at bruge library
+dato = date.today().strftime('%Y%m%d')     # 'yyyymmdd'
+df.to_parquet(f'data/data_{dato}.parquet', compression='zstd', compression_level=10)
