@@ -1,0 +1,155 @@
+import pandas as pd
+from datetime import date
+import numpy as np
+
+# ============== Formatkonvertering og cleaning =============== #
+# ============================================================= #
+
+# Læs Excel-filen
+df = pd.read_excel("data/medicintilskud-juni-2026-udgivet-08092026.xlsx", sheet_name="Tabel 3B - Produktnavn, Region", header=6, usecols="B:R")
+
+# Size tjek
+df.info()                                           # 817.624 rækker / 17 kolonner
+pd.set_option("display.max_columns", 20)
+
+# Forkortelse af feature-navne
+df = df.rename(columns={
+    'ATC kode':'atc_kode',
+    'ATC tekst':'atc_tekst',
+    'Indbyggere d. 1. januar i opgørelsesåret':'indbyggere',
+    'Omsætning, kr.':'omsætning',
+    'Regionale udgifter til medicintilskud, kr.':'tilskud',
+    'Regionale udgifter til medicintilskud, kr. pr. indbygger':'tilskud_per_indb',
+    'Egenbetaling, kr.':'egenbetaling',
+    'Mængdesalgsenhed pr. indbygger':'mængdesalgsenhed_per_indb',
+    '*Regional tilskudsprocent, pct.' : 'tilskudsprocent',
+    'Pris, kr. pr. solgt enhed':'pris_per_enhed'
+    })
+
+# Alle kolonne navne med små bogstaver
+df.columns = df.columns.str.lower()
+
+# Ny feature med dato
+df['dato'] = pd.to_datetime({
+    'year':df['år'],
+    'month':df['måned'],
+    'day': 1
+})
+
+
+# ============== Overblik =============== #
+# ============================================================= #
+tid      = ['år', 'kvartal', 'måned', 'dato']
+geo      = ['område', 'indbyggere']
+produkt  = ['atc_kode', 'atc_tekst', 'produktnavn', 'mængdesalgsenhed']
+beløb    = ['omsætning', 'tilskud', 'egenbetaling']
+mængde   = ['mængdesalg']
+afledte = ['tilskudsprocent', 'pris_per_enhed','tilskud_per_indb', 'mængdesalgsenhed_per_indb']
+
+overblik = df[beløb + mængde + afledte].describe(percentiles=[0.001, 0.01, 0.99, 0.999])
+print(overblik.to_string(float_format='{:.2f}'.format))
+
+
+år_tabel = df.groupby('år')[['omsætning', 'tilskud', 'egenbetaling']].sum() 
+år_tabel['måneder'] = df.groupby('år')['måned'].nunique()
+år_tabel.loc['I alt'] = år_tabel.sum()
+
+år_tabel['diff/ kommunal tilskud'] = år_tabel['omsætning'] - år_tabel['tilskud'] - år_tabel['egenbetaling']
+år_tabel['måneder'] = år_tabel['måneder'].astype(int)
+
+print(år_tabel.to_string(float_format='{:,.1f}'.format))
+
+
+# ============== Outlier =============== #
+# ============================================================= #
+oms = df['omsætning'].abs()                 # absolutte beløb, da returneringer giver negative værdier
+oms0 = df['omsætning'] == 0
+mængde0 = df['mængdesalg'] == 0
+
+# Der ses outlier i tilskudspct dom burde være mellem 0-100 %.
+# En brøk kan ikke opgøres, når nævneren er 0, eller værdien ligger uden for et meningsfuldt interval
+tp = df['tilskudsprocent']
+pris = df['pris_per_enhed']
+ugyldig_tp = tp.notna() & (oms0 | ~tp.between(0, 100))
+ugyldig_pris = pris.notna() & (mængde0 | (pris < 0))
+
+print('Ugyldig tilskudsprocent (omsætning = 0 eller uden for 0-100):', ugyldig_tp.sum())
+print('Ugyldig pris pr. enhed (mængdesalg = 0 eller negativ):', ugyldig_pris.sum())
+print(tp[ugyldig_tp].sort_values().to_string(float_format='{:.0f}'.format))
+andel = oms[ugyldig_tp].sum() / oms.sum() * 100
+print(f'Andel af omsætningen: {andel:.3f} pct.')
+
+
+# ============== Missing data =============== #
+# ============================================================= #
+tabelvar = list(df.columns)
+tabelvarNum = beløb + mængde + afledte
+
+# Dubletter
+print('antal dubletter:', df.duplicated().sum())                            # 0
+
+# Manglende værdier
+na = df[list(tabelvar)].isna()
+berørt = na.any(axis=1)
+
+mangler = pd.DataFrame({
+    'Mangler': na.sum(),
+    'Mangler (%)': na.mean() * 100,
+})
+print(mangler.round(2).sort_values(['Mangler (%)', 'Mangler'], ascending=False))
+
+
+print('Observationer med mindst én manglende værdi:', berørt.sum())         # 1.934
+print(f"  andel af omsætningen (absolutte beløb): "
+      f"{oms[berørt].sum() / oms.sum() * 100:.4f} pct.")                    # under 0,01
+
+# Negative værdier (kun beløb og mængde)
+neg = df[beløb + mængde] < 0
+negative = pd.DataFrame({
+    'Negative': neg.sum(),
+    'Negative (%)': neg.mean() * 100,
+    'Sum af negative': df[beløb + mængde].where(neg).sum(),   # summerer kun de negative værdier
+}).sort_values(['Negative (%)', 'Negative'], ascending=False)
+print(negative.to_string(float_format='{:.2f}'.format))
+
+# Tilskud
+na_tilskud = na['tilskud']
+reelt0 = na_tilskud & (df['egenbetaling'] == df['omsætning'])
+print('Uden tilskud:', na_tilskud.sum())                                      # 33
+print('  heraf egenbetaling = omsætning:', reelt0.sum())                      # 33 ("præcis")
+
+# Tilskudsprocent
+na_pct = na['tilskudsprocent']
+print('Uden tilskudsprocent:', na_pct.sum())                                  # 1.231
+print('Omsætning er 0:', (na_pct & oms0).sum())                               # 1.198
+print('Resten er rækkerne uden tilskud:', (na_pct & ~oms0).equals(na_tilskud))   # True
+
+# Mængdesalg og mængdeenhed
+na_mængde = na['mængdesalg']
+na_enhed = na['mængdesalgsenhed']
+print('Uden mængdesalg:', na_mængde.sum(),                                    # 577
+      'Antal produkter:', df.loc[na_mængde, 'produktnavn'].nunique())         # 14
+
+print(df.loc[na_mængde, 'produktnavn'].value_counts())
+print('uden mængdeenhed:', (na_mængde & na_enhed).sum())                        # 550
+
+# Pris pr. enhed
+na_pris = na['pris_per_enhed']
+print('Uden pris pr. enhed:', na_pris.sum())                                  # 1.889
+print('mængdesalg mangler:', (na_pris & na_mængde).sum())                   # 577
+print('mængdesalg = 0:', (na_pris & mængde0).sum())                         # 1.312
+
+# Rensning: ugyldige brøker sættes til manglende (beløbene bevares)
+df.loc[ugyldig_pris, 'pris_per_enhed'] = np.nan
+df.loc[ugyldig_tp, 'tilskudsprocent'] = np.nan
+
+# Rensning: manglende tilskud, hvor egenbetaling = omsætning, er reelt 0 (intet tilskud udbetalt)
+df.loc[reelt0, ['tilskud', 'tilskud_per_indb', 'tilskudsprocent']] = 0
+
+
+
+# ============== GEM SOM PARQUET =============== #
+# ============================================================= #
+# Gem som Parquet
+dato = date.today().strftime('%Y%m%d')     # 'yyyymmdd'
+df.to_parquet(f'data/data_{dato}.parquet', compression='zstd', compression_level=10)
