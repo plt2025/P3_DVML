@@ -90,32 +90,3 @@ totApr = aar08.groupby("år")[["faktisk", "SæsonNaivApr"]].sum()
 totApr["forrige"] = aarstotal.shift(1).reindex(totApr.index)
 totApr["vækstfejl_pp"] = (totApr["SæsonNaivApr"] - totApr["faktisk"]) / totApr["forrige"] * 100
 print(totApr.round(2))
-
-
-
-
-
-aarstotal = data.groupby(data["ds"].dt.year)["y"].sum()
-
-tot2 = aar.groupby("år")[["faktisk", "SæsonNaivJan"]].sum()
-tot2["forrige"] = aarstotal.shift(1).reindex(tot2.index)
-tot2["vækstfejl_pp"] = (tot2["SæsonNaivJan"] - tot2["faktisk"]) / tot2["forrige"] * 100
-print(tot2["vækstfejl_pp"].round(2))
-
-
-
-# 1. Samlet vækstfejl pr. ds
-tot = cvJan.groupby("ds")[["y", "SeasonalNaive"]].sum()
-tot["vækstfejl_pp"] = (tot["SeasonalNaive"] - tot["y"]) / tot["SeasonalNaive"] * 100
-tot.round(2)
-
-# 1. Samlet vækstfejl pr. år (Linnér a)
-tot = cvJan.groupby("år")[["y", "SeasonalNaive"]].sum()
-tot["vækstfejl_pp"] = (tot["SeasonalNaive"] - tot["y"]) / tot["SeasonalNaive"] * 100
-tot.round(2)
-
-# 2. Fejl pr. ATC3-gruppe på tværs af regioner (Linnér b)
-cvJan[["atc3", "område"]] = cv["unique_id"].str.split("|", expand=True)
-g = cvJan.groupby(["atc3", "ds"])[["y", "SeasonalNaive"]].sum()
-g["fejl_mio"] = (g["SeasonalNaive"] - g["y"]) / 1e6
-print(g.sort_values("fejl_mio", key=abs, ascending=False).head(10).round(1))
