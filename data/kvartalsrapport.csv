@@ -1,0 +1,16 @@
+aar;rapport;kvartal;data_tom;linje;budget_korr_mio;forbrug_aatd_mio;forbrug_mdr_angivet;forbrug_mdr_effektiv;forventet_regnskab_mio;forventet_afvigelse_mio;korrigeret;kilde_url
+2021;KR1;1;28-02-2021 00:00;Medicin (praksisområdet);720.39;102.26;2;2;690.39;30;false;https://dagsordener.rn.dk/vis/pdf/bilag/48af9048-2876-48b2-b24b-825dd4d39549/?redirectDirectlyToPdf=false
+2021;KR2;2;30-06-2021 00:00;Medicin (praksisområdet);720.4;322.3;6;6;690.4;30;false;https://dagsordener.rn.dk/vis/pdf/bilag/be52a9b0-e225-4cd6-96c0-cbd5ba2abec1/?redirectDirectlyToPdf=false
+2021;KR3;3;31-08-2021 00:00;Medicin (praksisområdet);720.4;422.1;9;8;670.4;50;false;https://dagsordener.rn.dk/vis/pdf/bilag/20dace8f-e3e1-418f-a0cc-30a11128b468/?redirectDirectlyToPdf=false
+2022;KR1;1;28-02-2022 00:00;Medicin (praksisområdet);712.5;109.3;2;2;707.5;5;false;https://dagsordener.rn.dk/vis/pdf/bilag/cc7debb0-c2be-42fc-9786-3a816f6c43fa/?redirectDirectlyToPdf=false
+2022;KR2;2;30-06-2022 00:00;Medicin (praksisområdet);712.495;340.498;6;6;702.495;10;false;https://dagsordener.rn.dk/vis/pdf/bilag/4a0869fa-b05f-4a48-bc9a-6bbe05e7b80c/?redirectDirectlyToPdf=false
+2022;KR3;3;30-09-2022 00:00;Medicin (praksisområdet);712.868;516.124;9;9;697.868;15;true;https://dagsordener.rn.dk/vis/pdf/bilag/e93c9ee5-7a63-4eaf-867d-ae9c9b2df00a/?redirectDirectlyToPdf=false
+2023;KR1;1;31-03-2023 00:00;Tilskudsmedicin;740.559;188.812;3;3;768.789;-10;true;https://dagsordener.rn.dk/vis/pdf/bilag/63ed2d4d-da04-4695-ab4d-06614eb1e2c5/?redirectDirectlyToPdf=false
+2023;KR2;2;30-06-2023 00:00;Tilskudsmedicin;740.588;390.987;6;6;789.5;-30;false;https://dagsordener.rn.dk/vis/pdf/bilag/1f730619-96c3-43cb-8e4f-00b3e27e3e02/?redirectDirectlyToPdf=false
+2023;KR3;3;30-09-2023 00:00;Tilskudsmedicin;755.623;608.768;9;9;815.623;-60;false;https://dagsordener.rn.dk/vis/pdf/bilag/71796d56-d42b-40dd-8b30-c0e999891592/?redirectDirectlyToPdf=false
+2024;KR1;1;31-03-2024 00:00;Tilskudsmedicin;787;205.574;3;3;827;-40;false;https://rn.dk/-/media/Rn_dk/Om-Region-Nordjylland/Budget-og-regnskab/Oekonomiopfoelgning/2024/Kvartalsrapport-1-2024.pdf
+2024;KR2;2;30-06-2024 00:00;Tilskudsmedicin;787;405.021;6;6;807;-20;false;https://rn.dk/-/media/Rn_dk/Om-Region-Nordjylland/Budget-og-regnskab/Oekonomiopfoelgning/2024/Kvartalsrapport-2-2024.pdf
+2024;KR3;3;30-09-2024 00:00;Tilskudsmedicin;787;590.296;9;9;787;0;false;https://dagsordener.rn.dk/vis/pdf/bilag/d554ad1c-7453-4749-b283-7bdeb663466e/?redirectDirectlyToPdf=false
+2025;KR1;1;31-03-2025 00:00;Tilskudsmedicin;798;183.14;3;3;803;-5;false;https://dagsordener.rn.dk/vis/pdf/bilag/c69dbc6f-459c-4136-93c7-1e22223fed2a/?redirectDirectlyToPdf=false
+2025;KR2;2;30-06-2025 00:00;Tilskudsmedicin;798;380.088;6;6;803;-5;false;https://dagsordener.rn.dk/vis/pdf/bilag/90c2f311-f719-43bf-950d-a6e98666ba89/?redirectDirectlyToPdf=false
+2025;KR3;3;30-09-2025 00:00;Tilskudsmedicin;798;574.282;9;9;783;15;false;https://dagsordener.rn.dk/vis/pdf/bilag/76a21cca-5fa2-47cc-bfda-1005179af4c7/?redirectDirectlyToPdf=false
