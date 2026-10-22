@@ -1,7 +1,7 @@
-aar;linje;budget_korr_mio;regnskab_mio;regnskab_afvigelse_mio;budgetkatalog_2026_mio;kilde_url
-2020;Medicin (praksisområdet);638.4;680.1;-41.7;;https://rn.dk/-/media/Rn_dk/Om-Region-Nordjylland/Budget-og-regnskab/Regnskab-for-RN/Regnskab-2020.pdf
-2021;Medicin (praksisområdet);720.3;652.7;67.7;639;https://rn.dk/-/media/Rn_dk/Om-Region-Nordjylland/Budget-og-regnskab/Regnskab-for-RN/Regnskab-2021.pdf
-2022;Medicin (praksisområdet);712.868;699;13.9;684;https://rn.dk/-/media/Rn_dk/Om-Region-Nordjylland/Budget-og-regnskab/Regnskab-for-RN/Regnskab-2022.pdf
-2023;Tilskudsmedicin;;821;-75.8;821;https://rn.dk/-/media/Rn_dk/Om-Region-Nordjylland/Budget-og-regnskab/Regnskab-for-RN/Regnskab-2023.pdf
-2024;Tilskudsmedicin;787;783.6;3.4;784;https://rn.dk/-/media/Rn_dk/Om-Region-Nordjylland/Budget-og-regnskab/Regnskab-for-RN/Regnskab-2024.pdf
-2025;Tilskudsmedicin;798;775;23;;https://rn.dk/-/media/Rn_dk/Om-Region-Nordjylland/Budget-og-regnskab/Regnskab-for-RN/Regnskab-2025.pdf
+aar;regnskab_mio;kilde_url
+2020;680.1;https://rn.dk/-/media/Rn_dk/Om-Region-Nordjylland/Budget-og-regnskab/Regnskab-for-RN/Regnskab-2020.pdf
+2021;652.7;https://rn.dk/-/media/Rn_dk/Om-Region-Nordjylland/Budget-og-regnskab/Regnskab-for-RN/Regnskab-2021.pdf
+2022;699;https://rn.dk/-/media/Rn_dk/Om-Region-Nordjylland/Budget-og-regnskab/Regnskab-for-RN/Regnskab-2022.pdf
+2023;821;https://rn.dk/-/media/Rn_dk/Om-Region-Nordjylland/Budget-og-regnskab/Budget-2026/1-Budgetkatalog.pdf
+2024;783.6;https://rn.dk/-/media/Rn_dk/Om-Region-Nordjylland/Budget-og-regnskab/Regnskab-for-RN/Regnskab-2024.pdf
+2025;775;https://rn.dk/-/media/Rn_dk/Om-Region-Nordjylland/Budget-og-regnskab/Regnskab-for-RN/Regnskab-2025.pdf
