@@ -25,8 +25,6 @@ pd.set_option('display.max_rows', None)
 print(df.head(80))
 
 
-df['tilskud_lag_1'] = df['tilskud'].shift(12)
-
 
 
 
