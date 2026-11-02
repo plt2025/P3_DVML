@@ -24,7 +24,7 @@ df['tilskud_lag_2'] = df.groupby(['atc_kode', 'område'])['tilskud'].shift(2)
 pd.set_option('display.max_columns', None)
 pd.set_option('display.max_rows', None)
 pd.set_option('display.expand_frame_repr', False)
-print("Antal rækker efter aggregering:", len(df))
+print("Antal rækker efter aggregering:", len(df)) # 265407 rækker 
 
 # lav 0-datapunkter ved manglende rækker ved eksisterende kombinationer af område og atc_kode
 df = (
@@ -35,7 +35,7 @@ df = (
       .fillna(0) # erstatter alle NaN i tilskud med 0
       .reset_index() # nulstiller index, så 'dato' ikke bruges som index længere
 )
-print("Antal rækker efter tilføjelse af 0-datapunkter:", len(df))
+print("Antal rækker efter tilføjelse af 0-datapunkter:", len(df)) # 300136 rækker
 print(df.tail(10))
 
 
