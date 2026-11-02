@@ -18,9 +18,6 @@ df = df.sort_values(
 
 # aggregerer produkternes tilskud på ATC-kode, område og dato.
 df = df.groupby(['atc_kode', 'område', 'dato'], as_index=False)['tilskud'].sum()
-# konstruerer lagvariable inden for hver ATC-kode og område.
-df['tilskud_lag_1'] = df.groupby(['atc_kode', 'område'])['tilskud'].shift(1)
-df['tilskud_lag_2'] = df.groupby(['atc_kode', 'område'])['tilskud'].shift(2)
 pd.set_option('display.max_columns', None)
 pd.set_option('display.max_rows', None)
 pd.set_option('display.expand_frame_repr', False)
@@ -35,6 +32,11 @@ df = (
       .fillna(0) # erstatter alle NaN i tilskud med 0
       .reset_index() # nulstiller index, så 'dato' ikke bruges som index længere
 )
+
+# konstruerer lagvariable inden for hver ATC-kode og område.
+df['tilskud_lag_1'] = df.groupby(['atc_kode', 'område'])['tilskud'].shift(1)
+df['tilskud_lag_2'] = df.groupby(['atc_kode', 'område'])['tilskud'].shift(2)
+
 print("Antal rækker efter tilføjelse af 0-datapunkter:", len(df)) # 300136 rækker
 print(df.tail(10))
 
