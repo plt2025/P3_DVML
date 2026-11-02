@@ -24,8 +24,19 @@ df['tilskud_lag_2'] = df.groupby(['atc_kode', 'område'])['tilskud'].shift(2)
 pd.set_option('display.max_columns', None)
 pd.set_option('display.max_rows', None)
 pd.set_option('display.expand_frame_repr', False)
+print("Antal rækker efter aggregering:", len(df))
 
-print(df.head(100))
+# lav 0-datapunkter ved manglende rækker ved eksisterende kombinationer af område og atc_kode
+df = (
+    df.set_index('dato') # gør dato til index, da resample() kræver et datetime-index
+      .groupby(['atc_kode', 'område'])['tilskud'] # skaber grupper inden for atc_kode og område
+      .resample('ME') # definerer den ønskede tidsfrekvens (månedlig med månedens sidste dag).
+      .asfreq() # tilpasser tidsrækken til frekvensen og indsætter de manglende datoer mellem første og sidste observation for hver gruppe med NaN som tilskud
+      .fillna(0) # erstatter alle NaN i tilskud med 0
+      .reset_index() # nulstiller index, så 'dato' ikke bruges som index længere
+)
+print("Antal rækker efter tilføjelse af 0-datapunkter:", len(df))
+print(df.tail(10))
 
 
 
