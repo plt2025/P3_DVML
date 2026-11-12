@@ -1,0 +1,38 @@
+Pseudokode til CV-script.
+
+1. fold = 1. prognose i 2022.
+Kendt data = 2020-1 ... 2022-1.
+
+2. fold = 2. prognose i 2022.
+Kendt data = 2020-1 ... 2022-4.
+
+3. fold = 3. prognose i 2022.
+Kendt data = 2020-1 ... 2022-7.
+
+4. fold = 1. prognose i 2023.
+Kendt data = 2020-1 ... 2023-1.
+
+Endelig test køres på 2025 data. 2025 og 2026 fjernes.
+
+
+
+1. Hent den tabel med en række per region, ATC-kode og måned.
+
+2. Smid alt fra 2025 og 2026 væk.
+
+3. Del resten i to bunker efter dato:
+    KENDT  = alle rækker til og med 2022-1
+    SKJULT = alle rækker fra måneden efter til og med 2022-12
+
+4. Regn y_val ud fra SKJULT, kun Nordjylland:
+    y_val = sum af tilskud pr. ATC-kode
+
+5. Gem KENDT og y_val under foldens navn. SKJULT gemmes ikke.
+
+6. Kontrol: seneste dato i KENDT er 2022-1.
+
+
+Generalisering:
+For hvert år i 2022, 2023, 2024:
+    For hver kendt måned i 1, 4, 7:
+        gør trin 3–6 med det år og den måned
