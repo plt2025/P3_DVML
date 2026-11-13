@@ -1,0 +1,118 @@
+
+PSEUDOKODE: TIDSBASERET CROSS-VALIDATION
+Metode: Expanding window med kvartalsvise prognoser
+
+
+# 1. HENT DATA
+
+data = hent_data()                      # Henter de historiske medicintilskudsudgifter
+                                        # Én række pr. region, ATC-kode og måned.
+
+
+# 2. OPDEL DATA
+
+CV_DATA = data[2020:2024]               # Årene bruges til træning og validering
+TEST_DATA = data[2025]                  # 2025 reserveres til den endelige test
+                                        # Teståret må ikke påvirke CV-resultaterne
+
+udelad(data[2026])                      # 2026 indgår ikke i denne evaluering
+
+
+# 3. GENNEMFØR CROSS-VALIDATION
+
+for år in [2022, 2023, 2024]:           # Hvert år anvendes på skift som valideringsår
+
+    for kvartal in [Q1, Q2, Q3]:        # Simulerer regionens tre årlige prognosetidspunkter
+
+
+        # A. FASTLÆG PROGNOSETIDSPUNKT
+
+        if kvartal == Q1:
+            cutoff = januar             # Efter Q1 er kun januar kendt pga. 2 måneders forsinkelse
+
+        elif kvartal == Q2:
+            cutoff = april              # Efter Q2 kendes udgifter frem til april
+
+        elif kvartal == Q3:
+            cutoff = juli               # Efter Q3 kendes udgifter frem til juli
+
+
+        # B. KONSTRUER TRÆNINGSDATA
+
+        historiske_år = år_før(år)       # Modellen må kun trænes på afsluttede tidligere år.
+
+        lag_historik = data_fra_2020     # 2020 bruges til konstruktion af lag-features
+                                         # Den egentlige træning begynder med 2021
+
+        X_train = []                     # Her gemmes features fra historiske træningseksempler
+        y_train = []                     # Her gemmes de tilhørende kendte målvariable
+
+        for træningsår in historiske_år:
+
+            if træningsår < 2021:
+                continue                # 2020 bruges kun som historik til lag-variabler
+
+            X = beregn_features(
+                træningsår, cutoff
+            )                           # Konstruerer features med de samme informationsbegrænsninger som prognosekvartalet
+
+
+            y = sum_ukendte_udgifter(
+                træningsår, cutoff
+            )                           # Target er summen af udgifterne fra måneden efter cutoff til december
+
+            X_train.append(X)           # Tilføjer træningseksemplets features
+            y_train.append(y)           # Tilføjer træningseksemplets kendte target
+
+
+        # C. KONSTRUER VALIDERINGSDATA
+
+        X_val = beregn_features(
+            år, cutoff
+        )                               # Bruger kun information, der ville være tilgængelig på prognosetidspunktet.
+                                        
+        X_val = kun_nordjylland(X_val)  # Vi evaluerer specifikt prognoser for Nordjylland
+
+        y_val = sum_ukendte_udgifter(
+            år, cutoff,
+            region="Nordjylland"
+        )                               # Faktisk sum af årets ukendte udgifter
+                                        
+
+        # D. TRÆN XGBOOST
+
+        model = XGBoost()               # Opretter en ny model for valideringssituationen
+
+        model.fit(X_train, y_train)     # Træner modellen på historiske eksempler
+                                        # Valideringsårets target indgår ikke
+
+
+        # E. UDARBEJD PROGNOSE
+
+        y_pred = model.predict(X_val)   # Estimerer de ukendte medicintilskudsudgifter
+
+
+        # F. EVALUER PROGNOSEN
+
+        fejl = beregn_fejl(
+            y_val, y_pred
+        )                               # Sammenligner prognosen med det faktiske resultat
+
+        y_kendt = sum_kendte_udgifter(
+            år, cutoff,
+            region="Nordjylland"
+        )                               # Samler de udgifter, der var kendte ved cutoff
+
+        y_år = y_kendt + y_pred         # Beregner prognosen for årets samlede udgifter
+
+        gem_resultat(
+            år, kvartal, fejl, y_år
+        )                               # Gemmer resultater pr. år, kvartal og ATC-kode.
+
+
+# 4. GEM DATA FRA CROSS-VALIDATION
+
+gem_CV_data(
+    X_train, y_train, X_val, y_val
+)                                       # Eksempel på lagring af datasæt. Skal for alle ni datasplit. 
+                                        
