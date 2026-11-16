@@ -13,6 +13,57 @@ df = df.sort_values(
     ascending=[True, True, True, False]
 )
 
+# ========== KENNY UNDERSØGELSE AF ANTAL BRUDTE SERIER & MANGLENDE MÅNEDER PÅ ATC1-5
+def check_missing_months(group):
+    # Laver en pandas Series (en enkelt kolonne) som indeholder sorteret 'dato' fra df.
+    dates = group['dato'].sort_values()
+
+    # Opretter en månedlig PeriodIndex (samling af tidsperioder) for hver gruppe af ATC og region med alle måneder fra start- til slutmåned.
+    expected = pd.period_range(
+        start=dates.min(),
+        end=dates.max(),
+        freq='M'
+    )
+
+    # Konverterer datoerne til månedlig PeriodIndex (samling af tidsperioder). unique() fjerne dubletter
+    actual = dates.dt.to_period('M').unique()
+
+    # Sammenligner månederne i expected og actual. len() viser antallet af måneder der mangler i actual.
+    missing = len(expected.difference(actual))
+
+    # returnerer en pandas series med antal manglende måneder, brudte serier og antal måneder
+    return pd.Series({
+        'antal_måneder': len(expected),
+        'manglende_måneder': missing,
+        'brudt_serie': missing > 0
+    })
+
+
+# Undersøg ATC1, ATC2, ATC3, ATC4 og ATC5
+for niveau, antal_tegn in enumerate([1, 3, 4, 5, 7], start=1):
+
+    # Opretter en kolonne for hvert ATC-niveau.
+    # .str[:antal_tegn] er slicing, som udvælger de første antal_tegn tegn fra ATC-koden.
+    df[f'ATC{niveau}'] = df['atc_kode'].str[:antal_tegn]
+
+    # Undersøg hver kombination af ATC-kode og område
+    resultat = (
+        df.groupby([f'ATC{niveau}', 'område'])
+          .apply(check_missing_months, include_groups = False)
+          .reset_index()
+    )
+
+    antal_serier = len(resultat)
+    antal_brudte = resultat['brudt_serie'].sum() # Tager summen af antallet af true værdier i pandas Serien.
+    antal_komplette = antal_serier - antal_brudte
+
+    print(f"\n===== ATC{niveau} =====")
+    print("Antal serier:", antal_serier)
+    print("Antal brudte serier:", antal_brudte)
+    print("Antal komplette serier:", antal_komplette)
+    print("Antal måneder i alt:", resultat['antal_måneder'].sum())
+    print("Antal manglende måneder:", resultat['manglende_måneder'].sum())
+    print("Andel brudte serier:", round(antal_brudte / antal_serier * 100, 2), "%")
 
 # ========== KENNY LAG FEATURES
 
