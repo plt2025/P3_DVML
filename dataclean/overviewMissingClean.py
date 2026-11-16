@@ -180,7 +180,7 @@ df_atc3['tilskud_per_indb'] = df_atc3['tilskud'] / df_atc3['indbyggere']
 df_atc3['periode'] = df_atc3['dato'].dt.to_period('M') 
 
 # Oprydning 
-df_atc3 = df_atc3.drop(columns=['år', 'kvartal', 'måned', 'dato'])
+df_atc3 = df_atc3.drop(columns=['kvartal', 'måned', 'dato'])
 
 
 # Gem som Parquet

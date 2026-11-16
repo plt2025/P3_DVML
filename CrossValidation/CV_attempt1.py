@@ -1,9 +1,7 @@
 import pandas as pd
 
 # import data
-df = pd.read_parquet(f'data/data_20261007.parquet')
-
-df['periode'] = df['dato'].dt.to_period('M')   # måned uden dag, burde nok være i dataklargøring...
+df = pd.read_parquet(f'data/data_atc3_20261116.parquet')
 
 finalTestYear = 2025  # holdes eksklusivt til sidste test
 incompleteYear = 2026 # Undlades at bruges
@@ -22,10 +20,7 @@ for år in valYears:
         kendt = df[df['periode'] <= grænse]
         skjult = df[( df['periode'] > grænse) & (df['periode'].dt.year == år)]
 
-        nord_skjult = skjult[skjult['område'] == 'Region Nordjylland']
-        faktisk_rest = nord_skjult['tilskud'].sum()
-
-        y_val = nord_skjult.groupby('atc_kode')['tilskud'].sum()
+        y_val = skjult.groupby('atc3')['tilskud'].sum()
         y_val_alle[(år, cutoff)] = y_val
 
         print(år, cutoff, 
