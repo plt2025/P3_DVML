@@ -152,3 +152,36 @@ df.loc[reelt0, ['tilskud', 'tilskud_per_indb', 'tilskudsprocent']] = 0
 # Gem som Parquet
 dato = date.today().strftime('%Y%m%d')     # 'yyyymmdd'
 df.to_parquet(f'data/data_{dato}.parquet', compression='zstd', compression_level=10)
+
+
+
+
+
+# ============== ATC3-AGGREGERING =============== #
+# ===================================================================== #
+# Kun beløb, der kan lægges sammen, summeres. Brøker (pris pr. enhed, tilskudsprocent) og mængdesalg (forskellige enheder på tværs af produkter) kan ikke summeres meningsfuldt og udelades.
+ 
+# ATC3 = de første 4 tegn i ATC-koden (fx A10BA02 -> A10B)
+df['atc3'] = df['atc_kode'].str[:4]
+ 
+ 
+# Aggregering. dropna=False sikrer, at rækker uden ATC-kode ikke forsvinder stille.
+nøgler = ['område', 'atc3', 'år', 'kvartal', 'måned', 'dato']
+df_atc3 = (
+    df.groupby(nøgler, as_index=False, dropna=False)
+      .agg(omsætning=('omsætning', 'sum'),
+           tilskud=('tilskud', 'sum'),
+           egenbetaling=('egenbetaling', 'sum'),
+           indbyggere=('indbyggere', 'max'))
+)
+ 
+# Afledte kolonner beregnes igen efter aggregeringen
+df_atc3['tilskud_per_indb'] = df_atc3['tilskud'] / df_atc3['indbyggere']
+df_atc3['periode'] = df_atc3['dato'].dt.to_period('M') 
+
+# Oprydning 
+df_atc3 = df_atc3.drop(columns=['år', 'kvartal', 'måned', 'dato'])
+
+
+# Gem som Parquet
+df_atc3.to_parquet(f'data/data_atc3_{dato}.parquet', compression='zstd', compression_level=10)
