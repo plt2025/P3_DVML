@@ -1,7 +1,18 @@
 import pandas as pd
+from pathlib import Path
 
-# import data
-df = pd.read_parquet(f'data/data_atc3_20261116.parquet')
+# Filnavn
+file_name = "data_atc3_20261116.parquet"
+
+# Find projektmappen P3_DVML
+project_root = Path(__file__).resolve().parent.parent
+
+# Konstruer filstien
+file_path = project_root / "data" / file_name
+
+# Indlæs data
+df = pd.read_parquet(file_path)
+
 
 finalTestYear = 2025  # holdes eksklusivt til sidste test
 incompleteYear = 2026 # Undlades at bruges
