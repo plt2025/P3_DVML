@@ -32,50 +32,142 @@ cutoffs = [1, 4, 7]             # Sidste kendte måned ved hvert prognosetidspun
                                 # Q1 = januar, Q2 = april, Q3 = juli
 
 
-# Dictironaries til lagring af data
-y_val_alle = {}                 # Faktiske målvariable til validering
+# --------------------------------------------------
+# 3. GENNEMFØR TIDSBASERET CROSS-VALIDATION
+# --------------------------------------------------
 
-X_train_alle = {}               # Træningsdata for hvert fold
-X_val_alle = {}                 # Valideringsfeatures for hvert fold
+# Create Dictironaries til at gemme alle 9 datasplit
 
+X_train_alle = {}                   # Features til træning
+y_train_alle = {}                   # Målvariable til træning
+X_val_alle = {}                     # Features yil validering
+y_val_alle = {}                     # Faktiske målvariable til validering
 
+# A. GENNEMGÅ VALIDERINGSÅR OG PROGNOSETIDSPUNKTER
 
-for år in valYears:
-    for cutoff in cutoffs:
-        grænse = pd.Period(year= år, month= cutoff, freq='M')
+gruppe = ['område', 'atc3', 'år']   # Fælles kolonner til gruppering
+
+for år in valYears:                             # 2022, 2023, 2024
+    for afskæringsmåned in cutoffs:             # Januar, april og juli
+
+        # Sidste måned med tilgængelige udgifter
+        grænse = pd.Period(
+            year=år,
+            month=afskæringsmåned,
+            freq='M'
+        )
+
+        # Kun observationer, som er kendte på tidspunktet
         kendt = CV_DATA[CV_DATA['periode'] <= grænse]
-        skjult = df[(df['periode'] > grænse) & (df['periode'].dt.year == år)]
 
-        #2020 kommer ikke med & valideringsåret kommer ikke med måned & kun jan–cutoff i hvert træningsår
-        X_train = kendt[(kendt['år'] >= 2021) & (kendt['år'] < år) & (kendt['periode'].dt.month <= cutoff)]
-        X_train = (X_train.groupby(['område', 'atc3', 'år'])['tilskud'].sum())
-        X_train = X_train.rename('kendt_i_år').reset_index()
-        
-        #2020 kommer ikke med & valideringsåret kommer ikke med måned & cutoff måned kommer ikke med
-        y_train = kendt[(kendt['år'] >= 2021) & (kendt['år'] < år) & (kendt['periode'].dt.month > cutoff)]
-        y_train = y_train.groupby(['område', 'atc3', 'år'])['tilskud'].sum().rename('rest_året').reset_index()
+        # Ukendte måneder i valideringsåret (facit)
+        skjult = CV_DATA[
+            (CV_DATA['år'] == år) &
+            (CV_DATA['periode'] > grænse)
+        ]
 
-        #merge x_train og y_train
-        X_train = X_train.merge(y_train, on= ['område', 'atc3', 'år'], how='outer').fillna(0)
-        X_train['cutoff'] = cutoff
-        X_train['val_år'] = år
 
-        X_train_alle[(år, cutoff)] = X_train
+        # --------------------------------------------------
+        # B. KONSTRUER TRÆNINGSDATA
+        # --------------------------------------------------
 
-        # validering kun på Nordjylland
-        y_val = skjult[skjult['område']=='Region Nordjylland']
-        y_val = y_val.groupby('atc3')['tilskud'].sum()
-        y_val_alle[(år, cutoff)] = y_val
+        # Kun afsluttede år fra 2021 og frem
+        # 2020 reserveres som historik til lag-features
+        træningsdata = kendt[
+            (kendt['år'] >= 2021) &
+            (kendt['år'] < år)
+        ]
 
-        # X_val
-        X_val = kendt[kendt['område']=='Region Nordjylland']
-        X_val = kendt[(kendt['år'] == år) & (kendt['periode'].dt.month <= cutoff)]
-        X_val = (X_val.groupby(['område', 'atc3', 'år'])['tilskud'].sum())
-        X_val = X_val.rename('kendt_i_år').reset_index()
-        X_val_alle[(år, cutoff)] = X_val
+        # X_train: kendte udgifter til og med afskæringsmåned
+        X_train = (
+            træningsdata[
+                træningsdata['periode'].dt.month <= afskæringsmåned
+            ]
+            .groupby(gruppe)['tilskud']
+            .sum()
+            .reset_index(name='kendt_i_år')
+        )
 
-        
+        # y_train: udgifter efter afskæringsmåned
+        y_train = (
+            træningsdata[
+                træningsdata['periode'].dt.month > afskæringsmåned
+            ]
+            .groupby(gruppe)['tilskud']
+            .sum()
+            .reset_index(name='rest_året')
+        )
 
-        print(år, cutoff, 
-              '| KENDT:', kendt['periode'].min(), 'til', kendt['periode'].max(),
-              '| SKJULT:', skjult['periode'].min(), 'til', skjult['periode'].max())
+        # Match X_train og y_train på region, ATC3 og år
+        train_samlet = X_train.merge(
+            y_train, on=gruppe, how='inner'
+        )
+
+        # Adskil features og målvariabel
+        X_train = train_samlet.drop(columns='rest_året')
+        y_train = train_samlet[gruppe + ['rest_året']]
+
+        # Gem træningsdata for det aktuelle fold
+        X_train_alle[(år, afskæringsmåned)] = X_train
+        y_train_alle[(år, afskæringsmåned)] = y_train
+
+
+        # --------------------------------------------------
+        # C. KONSTRUER VALIDERINGSDATA
+        # --------------------------------------------------
+
+        # Kun Nordjylland og det aktuelle valideringsår
+        val_kendt = kendt[
+            (kendt['område'] == 'Region Nordjylland') &
+            (kendt['år'] == år)
+        ]
+
+        # X_val: udgifter kendt på prognosetidspunktet
+        X_val = (
+            val_kendt.groupby(gruppe)['tilskud']
+            .sum()
+            .reset_index(name='kendt_i_år')
+        )
+
+        # y_val: faktisk sum af de ukendte måneder
+        val_skjult = skjult[
+            skjult['område'] == 'Region Nordjylland'
+        ]
+
+        y_val = (
+            val_skjult.groupby(gruppe)['tilskud']
+            .sum()
+            .reset_index(name='rest_året')
+        )
+
+        # Match features og målvariable på ATC3
+        val_samlet = X_val.merge(
+            y_val, on=gruppe, how='inner')        # how='inner' beholder kun ATC3-grupper, som findes i både X_val og y_val        )
+
+        # Adskil features og målvariabel
+        X_val = val_samlet.drop(columns='rest_året')
+        y_val = val_samlet[gruppe + ['rest_året']]
+
+        # Gem valideringsdata
+        X_val_alle[(år, afskæringsmåned)] = X_val
+        y_val_alle[(år, afskæringsmåned)] = y_val
+
+
+        # --------------------------------------------------
+        # D. KONTROL
+        # --------------------------------------------------
+
+        print(
+            år, afskæringsmåned,
+            "| Træning:", len(X_train),     # Data modellen får lov at se
+            "| Validering:", len(X_val)     # Data modellen får lov at se i valideringsåret
+        )
+
+        # Resultat for Q1 2021 viser
+        # Træning: 809 og
+        # Validering: 154, i.e.:
+        # Træning: 809 Region x ATC3 x 2021
+        # Validering: 154 ATC3 grupper i Nordjylland, 2022
+
+        # Antallet varierer fra Q1 til Q3 fordi nogle ATC3-grupper først har registrerede udgifter senere på året
+        # Bemærk: En ATC3-gruppe, der kun har udgifter i januar, kan derfor blive udeladt fra valideringen, hvis den ikke har registrerede udgifter i resten af året
