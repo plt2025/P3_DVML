@@ -1,5 +1,6 @@
 import pandas as pd
 from pathlib import Path
+import xgboost as xgb
 
 # --------------------------------------------------
 # 1. HENT DATA
@@ -8,7 +9,10 @@ from pathlib import Path
 file_name = "data_atc3_20261116.parquet"
 
 # Find projektmappen P3_DVML
-project_root = Path(__file__).resolve().parent.parent
+try:
+    project_root = Path(__file__).resolve().parent.parent    # Når scriptet køres som fil
+except NameError:
+    project_root = Path.cwd()                                # Når koden køres interaktivt
 
 # Konstruer filstien
 file_path = project_root / "data" / file_name
@@ -42,6 +46,8 @@ X_train_alle = {}                   # Features til træning
 y_train_alle = {}                   # Målvariable til træning
 X_val_alle = {}                     # Features yil validering
 y_val_alle = {}                     # Faktiske målvariable til validering
+
+fejl_alle = {}      # Fejl på Nordjyllands årsresultat for alle 9 folds
 
 # A. GENNEMGÅ VALIDERINGSÅR OG PROGNOSETIDSPUNKTER
 
@@ -142,7 +148,7 @@ for år in valYears:                             # 2022, 2023, 2024
 
         # Match features og målvariable på ATC3
         val_samlet = X_val.merge(
-            y_val, on=gruppe, how='outer')        # how='outer' beholder alle ATC3-grupper, der har registrerede udgifter på et tidspunkt i året, uanset om de forekommer før eller efter afskæringsmåneden
+            y_val, on=gruppe, how='outer').fillna(0)        # how='outer' beholder alle ATC3-grupper, der har registrerede udgifter på et tidspunkt i året, uanset om de forekommer før eller efter afskæringsmåneden
 
         # Adskil features og målvariabel
         X_val = val_samlet.drop(columns='rest_året')
@@ -175,3 +181,154 @@ for år in valYears:                             # 2022, 2023, 2024
 
         # Dvs. det betyder ikke, at alle 166 ATC3-grupper var kendte ved Q1 2022.
         # Nogle grupper kan først forekomme senere på året
+
+
+# --------------------------------------------------
+# 4. MODELLEN 
+# --------------------------------------------------
+
+model = xgb.XGBRegressor(
+    # Model og tabsfunktion
+    booster='gbtree',                   # Træbaseret boosting. 'gblinear' og 'dart' findes stadig, men er udfaset
+    objective='reg:squarederror',       # Tabsfunktion, fx 'reg:absoluteerror' (MAE), 'reg:pseudohubererror', 'reg:quantileerror', 'reg:tweedie'
+    base_score=None,                    # Startforudsigelse. None = estimeres fra data
+    eval_metric=None,                   # Metrik på eval_set. None = følger objective (rmse). Fx 'mae', 'rmse', 'mape'
+
+    # Antal træer og læringsrate
+    n_estimators=100,                   # Antal boosting-runder (træer)
+    learning_rate=0.3,                  # Bidrag pr. træ. Lavere (0.01-0.1) kræver flere træer, men generaliserer ofte bedre
+    early_stopping_rounds=None,         # Stop når eval_set ikke forbedres i N runder. Kræver eval_set i fit()
+
+    # Træernes struktur
+    max_depth=6,                        # Maks. dybde. Højere = mere komplekse træer og større risiko for overfitting
+    max_leaves=0,                       # Maks. antal blade. 0 = ingen grænse. Mest relevant med grow_policy='lossguide'
+    min_child_weight=1,                 # Min. vægt i et blad (≈ antal rækker ved squarederror). Højere = mere forsigtig
+    gamma=0,                            # Min. tabsreduktion for at splitte (alias min_split_loss). Højere = færre splits
+    max_delta_step=0,                   # Loft over bladværdiernes størrelse. 0 = intet loft
+    grow_policy='depthwise',            # 'depthwise' = niveau for niveau, 'lossguide' = bedste split først
+    tree_method='hist',                 # Split-søgning: 'hist', 'approx' eller 'exact'
+    max_bin=256,                        # Bins pr. feature i histogrammet. Flere = finere splits, men langsommere
+    num_parallel_tree=1,                # Træer pr. runde. >1 giver en boosted random forest
+
+    # Stikprøvetagning
+    subsample=1,                        # Andel af rækker pr. træ. <1 mindsker overfitting
+    sampling_method='uniform',          # 'uniform' eller 'gradient_based' (kun GPU)
+    colsample_bytree=1,                 # Andel af features pr. træ
+    colsample_bylevel=1,                # Andel af features pr. niveau (af dem, der er valgt til træet)
+    colsample_bynode=1,                 # Andel af features pr. split (af dem, der er valgt til niveauet)
+
+    # Regularisering
+    reg_alpha=0,                        # L1 på bladværdier. Kan presse svage blade helt mod 0
+    reg_lambda=1,                       # L2 på bladværdier. Højere = mindre og mere stabile bladværdier
+
+    # Begrænsninger og feature-styring
+    monotone_constraints=None,          # Tving retning pr. feature: 1 stigende, -1 faldende, 0 fri. Fx {'alder': 1}
+    interaction_constraints=None,       # Hvilke features må indgå sammen i samme gren, fx [['a', 'b'], ['c']]
+    feature_weights=None,               # Vægte for hvor ofte hver feature udtrækkes ved colsample_*
+    feature_types=None,                 # Featuretyper: 'q' numerisk, 'c' kategorisk. None = læses fra data
+
+    # Kategoriske features og manglende værdier
+    enable_categorical=True,            # Brug pandas category-kolonner direkte, uden one-hot
+    max_cat_to_onehot=4,                # Features med færre kategorier end dette splittes med one-hot
+    max_cat_threshold=64,               # Maks. antal kategorier i ét split
+    missing=np.nan,                     # Værdien der tolkes som manglende. Modellen lærer selv hvilken vej den sendes
+
+    # Kun relevant ved klassifikation eller flere targets
+    scale_pos_weight=1,                 # Vægt for den positive klasse. Lad den stå ved regression
+    multi_strategy='one_output_per_tree',  # Ved flere targets: 'one_output_per_tree' eller 'multi_output_tree'
+
+    # Dropout af træer (afløser booster='dart', som er udfaset). Slået fra, når rate_drop=0
+    rate_drop=0.0,                      # Andel af tidligere træer, der droppes pr. runde
+    skip_drop=0.0,                      # Sandsynlighed for at springe dropout over i en runde
+    one_drop=False,                     # True = drop altid mindst ét træ pr. runde
+    sample_type='uniform',              # Hvordan træer vælges til dropout: 'uniform' eller 'weighted'
+    normalize_type='tree',              # Hvordan nye træer vægtes efter dropout: 'tree' eller 'forest'
+
+    # Kun med det tilhørende objective. Angiv kun den, der passer, ellers giver det en advarsel
+    # huber_slope=1.0,                  # reg:pseudohubererror: hvor tabet går fra kvadratisk til lineært
+    # quantile_alpha=0.5,               # reg:quantileerror: hvilket kvantil. Har ingen default og skal angives
+    # tweedie_variance_power=1.5,       # reg:tweedie: mellem 1 (tæt på Poisson) og 2 (tæt på gamma)
+
+    # Øvrigt
+    callbacks=None,                     # Liste af callbacks, fx EarlyStopping eller LearningRateScheduler
+    importance_type=None,               # Mål i feature_importances_. None = 'gain'. Også 'weight', 'cover', 'total_gain', 'total_cover'
+    random_state=0,                     # Seed (default None svarer til 0)
+    n_jobs=None,                        # Antal CPU-tråde. None = alle kerner
+    device='cpu',                       # 'cpu' eller 'cuda' (GPU)
+    verbosity=1,                        # 0 tavs, 1 advarsler, 2 info, 3 debug
+    validate_parameters=True,           # Advar om parametre, der ikke bliver brugt
+)
+
+
+for (år, afskæringsmåned) in X_train_alle:              # Alle 9 folds
+    X_train = X_train_alle[(år, afskæringsmåned)]
+    y_train = y_train_alle[(år, afskæringsmåned)]
+    X_val = X_val_alle[(år, afskæringsmåned)]
+    y_val = y_val_alle[(år, afskæringsmåned)]
+
+    model.fit(X_train[['kendt_i_år']], y_train['rest_året'])     # Trænes forfra i hvert fold
+    pred = model.predict(X_val[['kendt_i_år']])
+
+    # 5. EVALUERINGSMÅL
+    # Fejlen måles på Nordjyllands årsresultat ikke på de enkelte ATC3-grupper
+
+    # Facit hentes direkte fra data så det ikke afhænger af hvordan X_val og y_val er sat sammen
+    nordjylland = CV_DATA[
+        (CV_DATA['område'] == 'Region Nordjylland') &
+        (CV_DATA['år'] == år)
+    ]
+
+    kendt_i_år = nordjylland[nordjylland['periode'].dt.month <= afskæringsmåned]['tilskud'].sum()  # Kendt forbrug til og med afskæringsmåned
+    årsresultat = nordjylland['tilskud'].sum()          # Faktisk forbrug i hele året
+
+    årsprognose = kendt_i_år + pred.sum()               # Kendt forbrug + modellens gæt på resten af året
+    fejl = årsprognose - årsresultat                    # Positiv = for højt, negativ = for lavt
+    fejl_pct = fejl / årsresultat * 100
+
+    fejl_alle[(år, afskæringsmåned)] = {
+        'årsprognose': årsprognose,
+        'årsresultat': årsresultat,
+        'fejl': fejl,
+        'fejl_pct': fejl_pct,
+    }
+
+
+    print(år, afskæringsmåned,
+          '| Fejl:', round(fejl / 1e6, 1), 'mio. kr.',
+          '| Fejl:', round(fejl_pct, 2), '%')
+
+
+
+# --------------------------------------------------
+# 6. SAMLET PR. PROGNOSETIDSPUNKT (2022-2024)
+# --------------------------------------------------
+
+opsummering = {}                                    # Gemmer MAE, MAPE og ME for hvert prognosetidspunkt
+
+for afskæringsmåned in cutoffs:
+
+    # Start med nul
+    sum_absolut_fejl = 0
+    sum_absolut_fejl_pct = 0
+    sum_fejl = 0
+
+    for år in valYears:                             # 2022, 2023, 2024
+        resultat = fejl_alle[(år, afskæringsmåned)]
+
+        sum_absolut_fejl = sum_absolut_fejl + abs(resultat['fejl'])               # Til MAE: fejl uden fortegn
+        sum_absolut_fejl_pct = sum_absolut_fejl_pct + abs(resultat['fejl_pct'])   # Til MAPE: procentfejl uden fortegn
+        sum_fejl = sum_fejl + resultat['fejl']                                    # Til ME: fejl med fortegn
+
+    # Del med antal år for at få gennemsnittet
+    antal_år = len(valYears)
+
+    MAE = sum_absolut_fejl / antal_år / 1e6         # Gennemsnitlig absolut prognosefejl, mio. kr.
+    MAPE = sum_absolut_fejl_pct / antal_år          # Gennemsnitlig absolut procentfejl, %
+    ME = sum_fejl / antal_år / 1e6                  # Gennemsnitlig prognosefejl med fortegn, mio. kr.
+
+    opsummering[afskæringsmåned] = {'MAE': MAE, 'MAPE': MAPE, 'ME': ME}
+
+    print(afskæringsmåned,
+          '| MAE:', round(MAE, 1), 'mio. kr.',
+          '| MAPE:', round(MAPE, 2), '%',
+          '| ME:', round(ME, 1), 'mio. kr.')
