@@ -45,7 +45,7 @@ y_val_alle = {}                     # Faktiske målvariable til validering
 
 # A. GENNEMGÅ VALIDERINGSÅR OG PROGNOSETIDSPUNKTER
 
-gruppe = ['område', 'atc3', 'år']   # Fælles kolonner til gruppering
+gruppe = ['område', 'atc3', 'år']   # Alle observationer med samme region, ATC3-gruppe og år samles.
 
 for år in valYears:                             # 2022, 2023, 2024
     for afskæringsmåned in cutoffs:             # Januar, april og juli
@@ -75,17 +75,17 @@ for år in valYears:                             # 2022, 2023, 2024
         # 2020 reserveres som historik til lag-features
         træningsdata = kendt[
             (kendt['år'] >= 2021) &
-            (kendt['år'] < år)
+            (kendt['år'] < år)         # Træningsdata inderholder observationer fra alle regioner
         ]
 
         # X_train: kendte udgifter til og med afskæringsmåned
         X_train = (
             træningsdata[
-                træningsdata['periode'].dt.month <= afskæringsmåned
+                træningsdata['periode'].dt.month <= afskæringsmåned  # Behold kun de kendte måneder
             ]
-            .groupby(gruppe)['tilskud']
-            .sum()
-            .reset_index(name='kendt_i_år')
+            .groupby(gruppe)['tilskud']                              # Gruppér efter region, ATC3 og år / linje #48
+            .sum()                                                   # Læg udgifterne sammen inden for hver grupper
+            .reset_index(name='kendt_i_år')                          # Lav resultatet til en tabel og navngiv summen 'kendt_i_år'
         )
 
         # y_train: udgifter efter afskæringsmåned
@@ -118,7 +118,7 @@ for år in valYears:                             # 2022, 2023, 2024
 
         # Kun Nordjylland og det aktuelle valideringsår
         val_kendt = kendt[
-            (kendt['område'] == 'Region Nordjylland') &
+            (kendt['område'] == 'Region Nordjylland') &     # sikre, at valideringen kun er for Nordjylland
             (kendt['år'] == år)
         ]
 
@@ -131,7 +131,7 @@ for år in valYears:                             # 2022, 2023, 2024
 
         # y_val: faktisk sum af de ukendte måneder
         val_skjult = skjult[
-            skjult['område'] == 'Region Nordjylland'
+            skjult['område'] == 'Region Nordjylland'        # sikre, at valideringen kun er for Nordjylland
         ]
 
         y_val = (
@@ -142,7 +142,7 @@ for år in valYears:                             # 2022, 2023, 2024
 
         # Match features og målvariable på ATC3
         val_samlet = X_val.merge(
-            y_val, on=gruppe, how='inner')        # how='inner' beholder kun ATC3-grupper, som findes i både X_val og y_val        )
+            y_val, on=gruppe, how='outer')        # how='outer' beholder alle ATC3-grupper, der har registrerede udgifter på et tidspunkt i året, uanset om de forekommer før eller efter afskæringsmåneden
 
         # Adskil features og målvariabel
         X_val = val_samlet.drop(columns='rest_året')
@@ -163,11 +163,15 @@ for år in valYears:                             # 2022, 2023, 2024
             "| Validering:", len(X_val)     # Data modellen får lov at se i valideringsåret
         )
 
-        # Resultat for Q1 2021 viser
+        # Resultat for Q1 2022 viser
         # Træning: 809 og
-        # Validering: 154, i.e.:
+        # Validering: 166, i.e.:
         # Træning: 809 Region x ATC3 x 2021
-        # Validering: 154 ATC3 grupper i Nordjylland, 2022
+        # Validering: 166 ATC3 grupper i Nordjylland, 2022
 
-        # Antallet varierer fra Q1 til Q3 fordi nogle ATC3-grupper først har registrerede udgifter senere på året
-        # Bemærk: En ATC3-gruppe, der kun har udgifter i januar, kan derfor blive udeladt fra valideringen, hvis den ikke har registrerede udgifter i resten af året
+        # Validering antallet varierer IKKE fra Q1 til Q3 fordi  beholder I alle ATC3-grupper, der har registrerede udgifter på et tidspunkt i året, uanset om de forekommer før eller efter afskæringsmåneden
+        # Bemærk: En ATC3-gruppe, der kun har udgifter i januar, kan derfor blive udeladt med how='inner' /linje 145/ fra valideringen, hvis den ikke har registrerede udgifter i resten af året
+        # Dette script bruger how='outer' /linje 145/
+
+        # Dvs. det betyder ikke, at alle 166 ATC3-grupper var kendte ved Q1 2022.
+        # Nogle grupper kan først forekomme senere på året
