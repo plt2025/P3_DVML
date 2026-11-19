@@ -231,7 +231,7 @@ model = xgb.XGBRegressor(
     enable_categorical=True,            # Brug pandas category-kolonner direkte, uden one-hot
     max_cat_to_onehot=4,                # Features med færre kategorier end dette splittes med one-hot
     max_cat_threshold=64,               # Maks. antal kategorier i ét split
-    missing=np.nan,                     # Værdien der tolkes som manglende. Modellen lærer selv hvilken vej den sendes
+    missing=float('nan'),               # Værdien der tolkes som manglende. Modellen lærer selv hvilken vej den sendes
 
     # Kun relevant ved klassifikation eller flere targets
     scale_pos_weight=1,                 # Vægt for den positive klasse. Lad den stå ved regression
