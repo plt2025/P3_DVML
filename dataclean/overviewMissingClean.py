@@ -4,6 +4,7 @@ import numpy as np
 
 # ============== Formatkonvertering og cleaning =============== #
 # ============================================================= #
+dato = date.today().strftime('%Y%m%d')     # 'yyyymmdd'
 
 # Læs Excel-filen
 df = pd.read_excel("data/medicintilskud-juni-2026-udgivet-08092026.xlsx", sheet_name="Tabel 3B - Produktnavn, Region", header=6, usecols="B:R")
@@ -150,8 +151,7 @@ df.loc[reelt0, ['tilskud', 'tilskud_per_indb', 'tilskudsprocent']] = 0
 # ============== GEM SOM PARQUET =============== #
 # ============================================================= #
 # Gem som Parquet
-dato = date.today().strftime('%Y%m%d')     # 'yyyymmdd'
-df.to_parquet(f'data/data_{dato}.parquet', compression='zstd', compression_level=10)
+#df.to_parquet(f'data/data_{dato}.parquet', compression='zstd', compression_level=10)
 
 
 
@@ -159,21 +159,16 @@ df.to_parquet(f'data/data_{dato}.parquet', compression='zstd', compression_level
 
 # ============== ATC3-AGGREGERING =============== #
 # ===================================================================== #
-# Kun beløb, der kan lægges sammen, summeres. Brøker (pris pr. enhed, tilskudsprocent) og mængdesalg (forskellige enheder på tværs af produkter) kan ikke summeres meningsfuldt og udelades.
- 
+
+
 # ATC3 = de første 4 tegn i ATC-koden (fx A10BA02 -> A10B)
 df['atc3'] = df['atc_kode'].str[:4]
+
  
- 
-# Aggregering. dropna=False sikrer, at rækker uden ATC-kode ikke forsvinder stille.
-nøgler = ['område', 'atc3', 'år', 'kvartal', 'måned', 'dato']
-df_atc3 = (
-    df.groupby(nøgler, as_index=False, dropna=False)
-      .agg(omsætning=('omsætning', 'sum'),
-           tilskud=('tilskud', 'sum'),
-           egenbetaling=('egenbetaling', 'sum'),
-           indbyggere=('indbyggere', 'max'))
-)
+# ---------- Tabel 1: Sammenhængende tidsserier for beløb ---------- 
+# Aggregering. dropna=False sikrer, at rækker uden ATC-kode ikke forsvinder.
+
+df_atc3 = df.groupby(['område', 'atc3', 'dato'], as_index=False)[beløb].sum()
 
 # Fyld manglende måneder ud pr. (område, atc3) med 0-datapunkter
 df_atc3 = (
@@ -188,22 +183,32 @@ df_atc3[beløb] = df_atc3[beløb].fillna(0) # NaN i omsætning, tilskud og egenb
 
 # Genberegn tidskolonner afledt af dato, da groupby droppede dem ved udfyldning 0-datapunkter
 df_atc3['år'] = df_atc3['dato'].dt.year
-df_atc3['måned'] = df_atc3['dato'].dt.month
-df_atc3['kvartal'] = df_atc3['dato'].dt.quarter
 df_atc3['periode'] = df_atc3['dato'].dt.to_period('M')
 
 # Indb df med ét indbyggertal pr. område og år, max() vælger det højeste indbyggertal i året for et område
 indb = df.groupby(['område', 'år'], as_index=False)['indbyggere'].max()
 
 # Tilføj indbyggere fra indb til df_atc3 ved at matche på område og år. Rækker i df_atc3 bevares (how='left'), rækker uden match får NaN.
-df_atc3 = df_atc3.merge(indb, on=['område', 'år'], how='left')
+df_atc3 = df_atc3.merge(indb, on=['område', 'år'], how='left', validate='many_to_one')
 
 # Afledt værdi: kræver både tilskud og indbyggere, så den beregnes efter merge
 df_atc3['tilskud_per_indb'] = df_atc3['tilskud'] / df_atc3['indbyggere']
 
-# Oprydning 
-df_atc3 = df_atc3.drop(columns=['kvartal', 'måned', 'dato'])
+# ---------- Tabel 2: Mængdesalg pr. mængdesalgsenhed ----------
+# Mængder summeres kun inden for samme enhed. Ingen 0-udfyldning: pris pr. enhed beregnes i feature-scriptet som sum(tilskud) / sum(mængdesalg) over perioden, og manglende måneder tæller som 0.
+# Rækker uden mængdesalg eller enhed udelades. Ellers gør groupby().sum() NaN til 0, og prisen bliver tilskud / 0 = inf. Deres beløb er stadig med i tabel 1.
+
+har_mængde = df['mængdesalg'].notna() & df['mængdesalgsenhed'].notna()
+df_mængde = (
+    df[har_mængde]
+      .groupby(['område', 'atc3', 'mængdesalgsenhed', 'dato'], as_index=False)
+      [beløb + ['mængdesalg']].sum()
+)
+df_mængde['år'] = df_mængde['dato'].dt.year
+df_mængde['periode'] = df_mængde['dato'].dt.to_period('M')
+df_mængde = df_mængde.drop(columns='dato')
 
 
-# Gem som Parquet
+# ============== GEM SOM PARQUET =============== #
 df_atc3.to_parquet(f'data/data_atc3_{dato}.parquet', compression='zstd', compression_level=10)
+df_mængde.to_parquet(f'data/data_atc3_maengde_{dato}.parquet', compression='zstd', compression_level=10)
