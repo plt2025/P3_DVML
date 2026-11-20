@@ -6,7 +6,7 @@ import xgboost as xgb
 # 1. HENT DATA
 # --------------------------------------------------
 # Filnavn
-file_name = "data_atc3_20261116.parquet"
+file_name = "data_atc3_20261120.parquet"
 
 # Find projektmappen P3_DVML
 try:
