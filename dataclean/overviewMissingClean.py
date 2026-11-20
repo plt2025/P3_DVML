@@ -174,10 +174,6 @@ df_atc3 = (
            egenbetaling=('egenbetaling', 'sum'),
            indbyggere=('indbyggere', 'max'))
 )
- 
-# Afledte kolonner beregnes igen efter aggregeringen
-df_atc3['tilskud_per_indb'] = df_atc3['tilskud'] / df_atc3['indbyggere']
-df_atc3['periode'] = df_atc3['dato'].dt.to_period('M') 
 
 # Fyld manglende måneder ud pr. (område, atc3) med 0-datapunkter
 df_atc3 = (
