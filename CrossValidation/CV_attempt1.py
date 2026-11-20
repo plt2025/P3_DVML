@@ -1,12 +1,11 @@
 import pandas as pd
 from pathlib import Path
 import xgboost as xgb
+import numpy as np
 
 # --------------------------------------------------
 # 1. HENT DATA
 # --------------------------------------------------
-# Filnavn
-file_name = "data_atc3_20261120.parquet"
 
 # Find projektmappen P3_DVML
 try:
@@ -14,11 +13,9 @@ try:
 except NameError:
     project_root = Path.cwd()                                # Når koden køres interaktivt
 
-# Konstruer filstien
-file_path = project_root / "data" / file_name
-
 # Indlæs data
-df = pd.read_parquet(file_path)
+df     = pd.read_parquet(project_root / "data" / "data_atc3_20261120.parquet")          # Tabel 1: beløb
+mængde = pd.read_parquet(project_root / "data" / "data_atc3_maengde_20261120.parquet") 
 
 # --------------------------------------------------
 # 2. OPDEL DATA
@@ -30,10 +27,64 @@ incompleteYear = 2026           # Året er endnu ikke afsluttet
 CV_DATA = df[df['år'] <  finalTestYear].copy()          # Opret CV data med alle observationer før 2025
 TEST_DATA = df[df['år'] == finalTestYear].copy()        # Opret separat test data med observationer fra 2025
                                                         # År 2026 indgår ikke i CV_DATA eller TEST_DATA
+CV_MÆNGDE = mængde[mængde['år'] < finalTestYear].copy()
 
 valYears = [2022, 2023, 2024]   # År der bruges som valideringsår
 cutoffs = [1, 4, 7]             # Sidste kendte måned ved hvert prognosetidspunkt
                                 # Q1 = januar, Q2 = april, Q3 = juli
+
+
+
+# ================ FEATURES ==================
+# ============================================
+ 
+FEATURES = ['kendt_i_år', 'pris_ændring_alle']        # De kolonner modellen må bruge
+serie = ['område', 'atc3']
+enhed = serie + ['mængdesalgsenhed']             # Til prisen: mængder lægges kun sammen inden for samme enhed
+ 
+ 
+ 
+def lav_features(data, mængde, år, afskæringsmåned):
+    grænse = pd.Period(year=år, month=afskæringsmåned, freq='M')
+    kendt = data[data['periode'] <= grænse]          # Kun det, der var kendt på tidspunktet
+    i_år = kendt[kendt['år'] == år]
+ 
+    X = i_år.groupby(serie)['tilskud'].sum().to_frame('kendt_i_år')
+ 
+    # ======= Niveau =========
+    seneste = i_år[i_år['periode'] == grænse].groupby(serie)['tilskud'].sum()
+    X['niveau'] = np.log1p(seneste.reindex(X.index, fill_value=0).clip(lower=0))
+ 
+    # ======= Rest forrige år, samme tid =========
+    sidste_år = kendt[kendt['år'] == år - 1]
+    rest_sidste_år_rækker = sidste_år[sidste_år['periode'].dt.month > afskæringsmåned]   # Rækkerne (bruges også til prisen)
+    rest_sidste_år_sum = rest_sidste_år_rækker.groupby(serie)['tilskud'].sum()           # Summen pr. serie
+    X['rest_sidste_år'] = rest_sidste_år_sum.reindex(X.index, fill_value=0)              # 0, hvis ingen udgifter sidste år
+ 
+    # ======= kendte udgifter i år til og med måneden FØR cutoff =========
+    minus_en = i_år[i_år['periode'] < grænse].groupby(serie)['tilskud'].sum()
+    X['kendt_i_år_minus_en'] = minus_en.reindex(X.index, fill_value=0)
+ 
+    # ======= Forrige måneds udgifter =========
+    forrige = kendt[kendt['periode'] == grænse - 1].groupby(serie)['tilskud'].sum()
+    X['forrige_måned'] = forrige.reindex(X.index, fill_value=0)
+ 
+    # ======= Prisændring (fra mængdetabellen) =========
+    m_kendt = mængde[mængde['periode'] <= grænse]
+    m_rest_sidste_år = m_kendt[(m_kendt['år'] == år - 1) & (m_kendt['periode'].dt.month > afskæringsmåned)]
+    m_seneste = m_kendt[m_kendt['periode'] == grænse]
+    kurv = m_rest_sidste_år.groupby(enhed)[['tilskud', 'mængdesalg']].sum()
+    kurv = kurv[(kurv['tilskud'] > 0) & (kurv['mængdesalg'] > 0)]
+    nu = m_seneste.groupby(enhed)[['tilskud', 'mængdesalg']].sum()
+    dagens_pris = nu['tilskud'] / nu['mængdesalg'].where(nu['mængdesalg'] > 0)
+    kurv['til_dagens_pris'] = kurv['mængdesalg'] * dagens_pris
+    kurv = kurv.dropna(subset=['til_dagens_pris'])
+    s = kurv.groupby(level=serie)[['til_dagens_pris', 'tilskud']].sum()
+    X['pris_ændring_alle'] = (s['til_dagens_pris'] / s['tilskud']).reindex(X.index)
+ 
+    X['år'] = år
+    return X.reset_index()
+
 
 
 # --------------------------------------------------
@@ -84,15 +135,9 @@ for år in valYears:                             # 2022, 2023, 2024
             (kendt['år'] < år)         # Træningsdata inderholder observationer fra alle regioner
         ]
 
-        # X_train: kendte udgifter til og med afskæringsmåned
-        X_train = (
-            træningsdata[
-                træningsdata['periode'].dt.month <= afskæringsmåned  # Behold kun de kendte måneder
-            ]
-            .groupby(gruppe)['tilskud']                              # Gruppér efter region, ATC3 og år / linje #48
-            .sum()                                                   # Læg udgifterne sammen inden for hver grupper
-            .reset_index(name='kendt_i_år')                          # Lav resultatet til en tabel og navngiv summen 'kendt_i_år'
-        )
+        # X_train: 
+        X_train = pd.concat([lav_features(kendt, CV_MÆNGDE, træningsår, afskæringsmåned)
+            for træningsår in range(2021, år)]).sort_values(gruppe, ignore_index=True)
 
         # y_train: udgifter efter afskæringsmåned
         y_train = (
@@ -105,9 +150,8 @@ for år in valYears:                             # 2022, 2023, 2024
         )
 
         # Match X_train og y_train på region, ATC3 og år
-        train_samlet = X_train.merge(
-            y_train, on=gruppe, how='inner'
-        )
+        train_samlet = X_train.merge(y_train, on=gruppe, how='left')         # var 'inner'
+        train_samlet['rest_året'] = train_samlet['rest_året'].fillna(0)
 
         # Adskil features og målvariabel
         X_train = train_samlet.drop(columns='rest_året')
@@ -123,17 +167,8 @@ for år in valYears:                             # 2022, 2023, 2024
         # --------------------------------------------------
 
         # Kun Nordjylland og det aktuelle valideringsår
-        val_kendt = kendt[
-            (kendt['område'] == 'Region Nordjylland') &     # sikre, at valideringen kun er for Nordjylland
-            (kendt['år'] == år)
-        ]
-
-        # X_val: udgifter kendt på prognosetidspunktet
-        X_val = (
-            val_kendt.groupby(gruppe)['tilskud']
-            .sum()
-            .reset_index(name='kendt_i_år')
-        )
+        X_val = lav_features(kendt, CV_MÆNGDE, år, afskæringsmåned)
+        X_val = X_val[X_val['område'] == 'Region Nordjylland']
 
         # y_val: faktisk sum af de ukendte måneder
         val_skjult = skjult[
@@ -147,8 +182,9 @@ for år in valYears:                             # 2022, 2023, 2024
         )
 
         # Match features og målvariable på ATC3
-        val_samlet = X_val.merge(
-            y_val, on=gruppe, how='outer').fillna(0)        # how='outer' beholder alle ATC3-grupper, der har registrerede udgifter på et tidspunkt i året, uanset om de forekommer før eller efter afskæringsmåneden
+        val_samlet = X_val.merge(y_val, on=gruppe, how='outer')
+        fyld = ['kendt_i_år', 'niveau', 'rest_sidste_år', 'kendt_i_år_minus_en', 'forrige_måned', 'rest_året']
+        val_samlet[fyld] = val_samlet[fyld].fillna(0)                        # var .fillna(0) på alle kolonner
 
         # Adskil features og målvariabel
         X_val = val_samlet.drop(columns='rest_året')
@@ -266,8 +302,8 @@ for (år, afskæringsmåned) in X_train_alle:              # Alle 9 folds
     X_val = X_val_alle[(år, afskæringsmåned)]
     y_val = y_val_alle[(år, afskæringsmåned)]
 
-    model.fit(X_train[['kendt_i_år']], y_train['rest_året'])     # Trænes forfra i hvert fold
-    pred = model.predict(X_val[['kendt_i_år']])
+    model.fit(X_train[FEATURES], y_train['rest_året'])     # Trænes forfra i hvert fold
+    pred = model.predict(X_val[FEATURES])
 
     # 5. EVALUERINGSMÅL
     # Fejlen måles på Nordjyllands årsresultat ikke på de enkelte ATC3-grupper
