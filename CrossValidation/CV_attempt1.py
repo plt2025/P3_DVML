@@ -6,7 +6,10 @@ import numpy as np
 # --------------------------------------------------
 # 1. HENT DATA
 # --------------------------------------------------
-
+DATAFILER = {
+    'Beløb':   'data_atc3_20261120.parquet',
+    'Mængder': 'data_atc3_maengde_20261120.parquet',
+}
 # Find projektmappen P3_DVML
 try:
     project_root = Path(__file__).resolve().parent.parent    # Når scriptet køres som fil
@@ -46,7 +49,7 @@ enhed = serie + ['mængdesalgsenhed']             # Til prisen: mængder lægges
  
 def lav_features(data, mængde, år, afskæringsmåned):
     grænse = pd.Period(year=år, month=afskæringsmåned, freq='M')
-    kendt = data[data['periode'] <= grænse]          # Kun det, der var kendt på tidspunktet
+    kendt = data[data['periode'] <= grænse]          # Kun det der var kendt på tidspunktet
     i_år = kendt[kendt['år'] == år]
  
     X = i_år.groupby(serie)['tilskud'].sum().to_frame('kendt_i_år')
@@ -56,6 +59,7 @@ def lav_features(data, mængde, år, afskæringsmåned):
     X['niveau'] = np.log1p(seneste.reindex(X.index, fill_value=0).clip(lower=0))
  
     # ======= Rest forrige år, samme tid =========
+    # ======= SKAL IKKE BRUGES, DÅRLIGST VED VALIDERING
     sidste_år = kendt[kendt['år'] == år - 1]
     rest_sidste_år_rækker = sidste_år[sidste_år['periode'].dt.month > afskæringsmåned]   # Rækkerne (bruges også til prisen)
     rest_sidste_år_sum = rest_sidste_år_rækker.groupby(serie)['tilskud'].sum()           # Summen pr. serie
@@ -231,8 +235,8 @@ model = xgb.XGBRegressor(
     eval_metric=None,                   # Metrik på eval_set. None = følger objective (rmse). Fx 'mae', 'rmse', 'mape'
 
     # Antal træer og læringsrate
-    n_estimators=100,                   # Antal boosting-runder (træer)
-    learning_rate=0.3,                  # Bidrag pr. træ. Lavere (0.01-0.1) kræver flere træer, men generaliserer ofte bedre
+    n_estimators=1000,                   # Antal boosting-runder (træer)
+    learning_rate=0.03,                  # Bidrag pr. træ. Lavere (0.01-0.1) kræver flere træer, men generaliserer ofte bedre
     early_stopping_rounds=None,         # Stop når eval_set ikke forbedres i N runder. Kræver eval_set i fit()
 
     # Træernes struktur
@@ -242,7 +246,7 @@ model = xgb.XGBRegressor(
     gamma=0,                            # Min. tabsreduktion for at splitte (alias min_split_loss). Højere = færre splits
     max_delta_step=0,                   # Loft over bladværdiernes størrelse. 0 = intet loft
     grow_policy='depthwise',            # 'depthwise' = niveau for niveau, 'lossguide' = bedste split først
-    tree_method='hist',                 # Split-søgning: 'hist', 'approx' eller 'exact'
+    tree_method='exact',                 # Split-søgning: 'hist', 'approx' eller 'exact'
     max_bin=256,                        # Bins pr. feature i histogrammet. Flere = finere splits, men langsommere
     num_parallel_tree=1,                # Træer pr. runde. >1 giver en boosted random forest
 
@@ -368,3 +372,100 @@ for afskæringsmåned in cutoffs:
           '| MAE:', round(MAE, 1), 'mio. kr.',
           '| MAPE:', round(MAPE, 2), '%',
           '| ME:', round(ME, 1), 'mio. kr.')
+
+
+# --------------------------------------------------
+# 7. EKSPERIMENTLOG TIL LATEX (appendix)
+# --------------------------------------------------
+# Hver kørsel tilføjer én blok nederst i eksperimentlog.tex i projektmappen.
+ 
+from datetime import datetime                       # Importeres her, så afsnittet også kan køres alene
+ 
+logfil = project_root / "eksperimentlog.tex"
+ 
+# XGBoosts standardværdier. Kun hyperparametre, der afviger herfra, skrives i loggen
+standard = {
+    'booster': 'gbtree', 'objective': 'reg:squarederror', 'n_estimators': 100,
+    'learning_rate': 0.3, 'max_depth': 6, 'max_leaves': 0, 'min_child_weight': 1,
+    'gamma': 0, 'max_delta_step': 0, 'grow_policy': 'depthwise',
+    'tree_method': 'hist',                              # Standard er 'auto', som bruger 'hist'
+    'max_bin': 256, 'num_parallel_tree': 1, 'subsample': 1, 'sampling_method': 'uniform',
+    'colsample_bytree': 1, 'colsample_bylevel': 1, 'colsample_bynode': 1,
+    'reg_alpha': 0, 'reg_lambda': 1, 'enable_categorical': True, 'max_cat_to_onehot': 4,
+    'max_cat_threshold': 64, 'missing': float('nan'), 'scale_pos_weight': 1,
+    'multi_strategy': 'one_output_per_tree', 'rate_drop': 0, 'skip_drop': 0,
+    'one_drop': False, 'sample_type': 'uniform', 'normalize_type': 'tree',
+    'random_state': 0, 'device': 'cpu', 'verbosity': 1, 'validate_parameters': True,
+}
+ 
+ 
+def er_ens(a, b):
+    """Samme værdi? 1 og 1.0 tæller som ens, og nan som ens med nan."""
+    try:
+        a, b = float(a), float(b)
+        return a == b or (np.isnan(a) and np.isnan(b))
+    except (TypeError, ValueError):
+        return a == b
+ 
+ 
+def tex(tekst):
+    """LaTeX kræver \\_ i stedet for _ i almindelig tekst."""
+    return str(tekst).replace('_', r'\_')
+ 
+ 
+def kode(tekst):
+    """Fil-, feature- og parameternavne i skrivemaskineskrift."""
+    return r'\texttt{' + tex(tekst) + '}'
+ 
+ 
+def tal(x, decimaler):
+    """Dansk decimalkomma og rigtigt minustegn (+ 0.0 fjerner fortegnet på -0,0)."""
+    s = f'{round(x, decimaler) + 0.0:.{decimaler}f}'.replace('.', ',')
+    return '$-$' + s[1:] if s.startswith('-') else s
+ 
+ 
+# Hyperparametre, der afviger fra standard (None = XGBoost bruger selv standardværdien)
+ændrede = []
+for navn, værdi in sorted(model.get_params().items()):
+    if værdi is None or er_ens(værdi, standard.get(navn)):
+        continue
+    ændrede.append(kode(navn) + ' = ' + tex(str(værdi).replace('.', ',')))
+ 
+tidspunkt = datetime.now().strftime('%d-%m-%Y kl. %H:%M')
+ 
+# Ét datasæt pr. linje: "Beskrivelse: filnavn"
+datalinjer = r' \newline '.join(tex(beskrivelse) + ': ' + kode(fil)
+                                for beskrivelse, fil in DATAFILER.items())
+ 
+# \raggedright + \tabularnewline giver venstrestillet tekst i den brede kolonne
+blok = [
+    '',
+    r'\subsection*{Kørsel ' + tidspunkt + '}',
+    r'\noindent',
+    r'\begin{tabular}{@{}lp{0.75\textwidth}@{}}',
+    r'Data & \raggedright ' + datalinjer + r' \tabularnewline',
+    r'Features & \raggedright ' + ', '.join(kode(f) for f in FEATURES) + r' \tabularnewline',
+    r'Hyperparametre & \raggedright ' + (', '.join(ændrede) or 'XGBoosts standardværdier')
+    + r' \tabularnewline',
+    r'\end{tabular}',
+    '',
+    r'\medskip',
+    r'\noindent',
+    r'\begin{tabular}{@{}lrrr@{}}',
+    r'\hline',
+    r'Afskæringsmåned & MAE (mio. kr.) & MAPE (\%) & ME (mio. kr.) \\',
+    r'\hline',
+]
+for afskæringsmåned in cutoffs:
+    resultat = opsummering[afskæringsmåned]
+    blok.append(str(afskæringsmåned)
+                + ' & ' + tal(resultat['MAE'], 1)
+                + ' & ' + tal(resultat['MAPE'], 2)
+                + ' & ' + tal(resultat['ME'], 1) + r' \\')
+blok += [r'\hline', r'\end{tabular}', '']
+ 
+with open(logfil, 'a', encoding='utf-8') as f:      # 'a' = tilføj nederst, overskriv ikke
+    f.write('\n'.join(blok) + '\n')
+ 
+print('Kørslen er tilføjet i', logfil)
+ 
