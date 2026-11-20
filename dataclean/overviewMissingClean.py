@@ -179,6 +179,32 @@ df_atc3 = (
 df_atc3['tilskud_per_indb'] = df_atc3['tilskud'] / df_atc3['indbyggere']
 df_atc3['periode'] = df_atc3['dato'].dt.to_period('M') 
 
+# Fyld manglende måneder ud pr. (område, atc3) med 0-datapunkter
+df_atc3 = (
+    df_atc3.set_index('dato')
+      .groupby(['område', 'atc3'])[beløb] # grupper på område + atc3, vælg kun beløbskolonnerne
+      .resample('ME') # Definerer den månedlige tidsakse (månedens sidste dag) pr. gruppe
+      .asfreq() # indsætter manglende rækker mellem første og sidste observation for hver gruppe med NaN i beløbskolonnerne
+      .reset_index() # område, atc3, dato bliver kolonner igen
+)
+
+df_atc3[beløb] = df_atc3[beløb].fillna(0) # NaN i omsætning, tilskud og egenbetaling sættes lig 0.
+
+# Genberegn tidskolonner afledt af dato, da groupby droppede dem ved udfyldning 0-datapunkter
+df_atc3['år'] = df_atc3['dato'].dt.year
+df_atc3['måned'] = df_atc3['dato'].dt.month
+df_atc3['kvartal'] = df_atc3['dato'].dt.quarter
+df_atc3['periode'] = df_atc3['dato'].dt.to_period('M')
+
+# Indb df med ét indbyggertal pr. område og år, max() vælger det højeste indbyggertal i året for et område
+indb = df.groupby(['område', 'år'], as_index=False)['indbyggere'].max()
+
+# Tilføj indbyggere fra indb til df_atc3 ved at matche på område og år. Rækker i df_atc3 bevares (how='left'), rækker uden match får NaN.
+df_atc3 = df_atc3.merge(indb, on=['område', 'år'], how='left')
+
+# Afledt værdi: kræver både tilskud og indbyggere, så den beregnes efter merge
+df_atc3['tilskud_per_indb'] = df_atc3['tilskud'] / df_atc3['indbyggere']
+
 # Oprydning 
 df_atc3 = df_atc3.drop(columns=['kvartal', 'måned', 'dato'])
 
