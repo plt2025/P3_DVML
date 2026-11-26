@@ -34,7 +34,7 @@ TEST_DATA = df[df['år'] == finalTestYear].copy()        # Opret separat test da
 valYears = [2022, 2023, 2024]   # År der bruges som valideringsår
 cutoffs = [1, 4, 7]             # Sidste kendte måned ved hvert prognosetidspunkt
                                 # Q1 = januar, Q2 = april, Q3 = juli
-
+lag = [0,1,2]                   # Antal måneder tilbage fra afskæringsmåneden
 
 # --------------------------------------------------
 # 3. GENNEMFØR TIDSBASERET CROSS-VALIDATION
@@ -52,6 +52,18 @@ fejl_alle = {}      # Fejl på Nordjyllands årsresultat for alle 9 folds
 # A. GENNEMGÅ VALIDERINGSÅR OG PROGNOSETIDSPUNKTER
 
 gruppe = ['område', 'atc3', 'år']   # Alle observationer med samme region, ATC3-gruppe og år samles.
+
+def tilskud_n_måneder_før(data, afskæringsmåned, n): # Lag features af tilskud
+    k = data.copy() # Laver en copy af træningsdata
+    k['_mål'] = k['periode'] + n # Ny kolonne '_mål', hvor n måneder lægges til datoen i 'periode'
+    k = k[k['_mål'].dt.month == afskæringsmåned] # Behold rækker, hvor måneden i 'periode' er afskæringsmåneden
+    k['år'] = k['_mål'].dt.year # Ny kolonne 'år' ud fra '_mål' kolonnen
+    kolonne = (
+        'tilskud_afskæringsmåned'
+        if n == 0
+        else f'tilskud_{n}_md_før'
+    )
+    return k[gruppe + ['tilskud']].rename(columns={'tilskud': kolonne})
 
 for år in valYears:                             # 2022, 2023, 2024
     for afskæringsmåned in cutoffs:             # Januar, april og juli
@@ -93,7 +105,20 @@ for år in valYears:                             # 2022, 2023, 2024
             .sum()                                                   # Læg udgifterne sammen inden for hver grupper
             .reset_index(name='kendt_i_år')                          # Lav resultatet til en tabel og navngiv summen 'kendt_i_år'
         )
+        for n in lag:
+            kol = (
+                'tilskud_afskæringsmåned'
+                if n == 0
+                else f'tilskud_{n}_md_før'
+            )
 
+            X_train = X_train.merge(
+                tilskud_n_måneder_før(kendt, afskæringsmåned, n),
+                on=gruppe,
+                how='left'
+            )
+
+            X_train[kol] = X_train[kol].fillna(0)
         # y_train: udgifter efter afskæringsmåned
         y_train = (
             træningsdata[
@@ -134,7 +159,20 @@ for år in valYears:                             # 2022, 2023, 2024
             .sum()
             .reset_index(name='kendt_i_år')
         )
+        for n in lag:
+            kol = (
+                'tilskud_afskæringsmåned'
+                if n == 0
+                else f'tilskud_{n}_md_før'
+            )
 
+            X_val = X_val.merge(
+                tilskud_n_måneder_før(kendt, afskæringsmåned, n),
+                on=gruppe,
+                how='left'
+            )
+
+            X_val[kol] = X_val[kol].fillna(0)
         # y_val: faktisk sum af de ukendte måneder
         val_skjult = skjult[
             skjult['område'] == 'Region Nordjylland'        # sikre, at valideringen kun er for Nordjylland
@@ -266,8 +304,11 @@ for (år, afskæringsmåned) in X_train_alle:              # Alle 9 folds
     X_val = X_val_alle[(år, afskæringsmåned)]
     y_val = y_val_alle[(år, afskæringsmåned)]
 
-    model.fit(X_train[['kendt_i_år']], y_train['rest_året'])     # Trænes forfra i hvert fold
-    pred = model.predict(X_val[['kendt_i_år']])
+    features = (['kendt_i_år'] + ['tilskud_afskæringsmåned' if n == 0
+                else f'tilskud_{n}_md_før'
+                for n in lag])
+    model.fit(X_train[features], y_train['rest_året'])     # Trænes forfra i hvert fold
+    pred = model.predict(X_val[features])
 
     # 5. EVALUERINGSMÅL
     # Fejlen måles på Nordjyllands årsresultat ikke på de enkelte ATC3-grupper
