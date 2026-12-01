@@ -298,7 +298,7 @@ model = xgb.XGBRegressor(
     feature_types=None,                 # Featuretyper: 'q' numerisk, 'c' kategorisk. None = læses fra data
 
     # Kategoriske features og manglende værdier
-    enable_categorical=True,            # Brug pandas category-kolonner direkte, uden one-hot
+    enable_categorical=False,            # Brug pandas category-kolonner direkte, uden one-hot
     max_cat_to_onehot=4,                # Features med færre kategorier end dette splittes med one-hot
     max_cat_threshold=64,               # Maks. antal kategorier i ét split
     missing=float('nan'),               # Værdien der tolkes som manglende. Modellen lærer selv hvilken vej den sendes
@@ -308,11 +308,11 @@ model = xgb.XGBRegressor(
     multi_strategy='one_output_per_tree',  # Ved flere targets: 'one_output_per_tree' eller 'multi_output_tree'
 
     # Dropout af træer (afløser booster='dart', som er udfaset). Slået fra, når rate_drop=0
-    rate_drop=0.0,                      # Andel af tidligere træer, der droppes pr. runde
-    skip_drop=0.0,                      # Sandsynlighed for at springe dropout over i en runde
-    one_drop=False,                     # True = drop altid mindst ét træ pr. runde
-    sample_type='uniform',              # Hvordan træer vælges til dropout: 'uniform' eller 'weighted'
-    normalize_type='tree',              # Hvordan nye træer vægtes efter dropout: 'tree' eller 'forest'
+    #rate_drop=0.0,                      # Andel af tidligere træer, der droppes pr. runde
+    #skip_drop=0.0,                      # Sandsynlighed for at springe dropout over i en runde
+    #one_drop=False,                     # True = drop altid mindst ét træ pr. runde
+    #sample_type='uniform',              # Hvordan træer vælges til dropout: 'uniform' eller 'weighted'
+    #normalize_type='tree',              # Hvordan nye træer vægtes efter dropout: 'tree' eller 'forest'
 
     # Kun med det tilhørende objective. Angiv kun den, der passer, ellers giver det en advarsel
     # huber_slope=1.0,                  # reg:pseudohubererror: hvor tabet går fra kvadratisk til lineært
