@@ -6,7 +6,7 @@ import xgboost as xgb
 # 1. HENT DATA
 # --------------------------------------------------
 # Filnavn
-file_name = "data_atc3_20261120.parquet"
+file_name = "data_20261201.parquet"
 
 # Find projektmappen P3_DVML
 try:
@@ -19,6 +19,33 @@ file_path = project_root / "data" / file_name
 
 # Indlæs data
 df = pd.read_parquet(file_path)
+
+# Opret månedlig periode
+df['periode'] = df['dato'].dt.to_period('M')     # Dato: 2026-06-30	bliver til Periode: 2026-06
+
+# Opret ATC5-kolonne
+df['atc5'] = df['atc_kode']
+
+# Aggregér tilskud på ATC5-niveau
+df = (
+    df.groupby(['område', 'atc5', 'år', 'periode'])
+    ['tilskud']
+    .sum()
+    .reset_index()
+)
+
+# Vis de første 10 observationer
+print(df.head(10))
+
+# Vis alle kolonnenavne
+print(df.columns.tolist())
+
+# Vis datasættets dimensioner
+print(df.shape)
+
+# Vis datatyper
+print(df.dtypes)
+
 
 # --------------------------------------------------
 # 2. OPDEL DATA
@@ -51,7 +78,7 @@ fejl_alle = {}      # Fejl på Nordjyllands årsresultat for alle 9 folds
 
 # A. GENNEMGÅ VALIDERINGSÅR OG PROGNOSETIDSPUNKTER
 
-gruppe = ['område', 'atc3', 'år']   # Alle observationer med samme region, ATC3-gruppe og år samles.
+gruppe = ['område', 'atc5', 'år']   # Alle observationer med samme region, ATC3-gruppe og år samles.
 
 def tilskud_n_måneder_før(data, afskæringsmåned, n): # Lag features af tilskud
     k = data.copy() # Laver en copy af træningsdata
