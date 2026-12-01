@@ -34,7 +34,7 @@ TEST_DATA = df[df['år'] == finalTestYear].copy()        # Opret separat test da
 valYears = [2022, 2023, 2024]   # År der bruges som valideringsår
 cutoffs = [1, 4, 7]             # Sidste kendte måned ved hvert prognosetidspunkt
                                 # Q1 = januar, Q2 = april, Q3 = juli
-lag = [0,1,2]                   # Antal måneder tilbage fra afskæringsmåneden
+lag = [1,2]                   # Antal måneder tilbage fra afskæringsmåneden
 
 # --------------------------------------------------
 # 3. GENNEMFØR TIDSBASERET CROSS-VALIDATION
@@ -64,6 +64,24 @@ def tilskud_n_måneder_før(data, afskæringsmåned, n): # Lag features af tilsk
         else f'tilskud_{n}_md_før'
     )
     return k[gruppe + ['tilskud']].rename(columns={'tilskud': kolonne})
+
+def tilskud_gennemsnit_sidste_tre_måneder(data, afskæringsmåned):
+    k = data.copy()
+    # Find de tre måneder før afskæringsmåneden
+    k = k[
+        k['periode'].dt.month.isin([
+            ((afskæringsmåned - 2 - 1) % 12) + 1,
+            ((afskæringsmåned - 1 - 1) % 12) + 1,
+            afskæringsmåned
+        ])
+    ].copy()
+    # Beregn gennemsnit pr. område, ATC3 og år
+    k = (
+        k.groupby(gruppe)['tilskud']
+        .mean()
+        .reset_index(name='gns_3_md_før')
+    )
+    return k
 
 for år in valYears:                             # 2022, 2023, 2024
     for afskæringsmåned in cutoffs:             # Januar, april og juli
@@ -105,6 +123,13 @@ for år in valYears:                             # 2022, 2023, 2024
             .sum()                                                   # Læg udgifterne sammen inden for hver grupper
             .reset_index(name='kendt_i_år')                          # Lav resultatet til en tabel og navngiv summen 'kendt_i_år'
         )
+
+        X_train = X_train.merge(
+            tilskud_gennemsnit_sidste_tre_måneder(kendt, afskæringsmåned),
+            on=gruppe,
+            how='left'
+        )
+
         for n in lag:
             kol = (
                 'tilskud_afskæringsmåned'
@@ -159,6 +184,13 @@ for år in valYears:                             # 2022, 2023, 2024
             .sum()
             .reset_index(name='kendt_i_år')
         )
+
+        X_val = X_val.merge(
+            tilskud_gennemsnit_sidste_tre_måneder(kendt, afskæringsmåned),
+            on=gruppe,
+            how='left'
+        )
+
         for n in lag:
             kol = (
                 'tilskud_afskæringsmåned'
@@ -222,7 +254,7 @@ for år in valYears:                             # 2022, 2023, 2024
 
 
 # --------------------------------------------------
-# 4. MODELLEN 
+# 4. MODELLEN
 # --------------------------------------------------
 
 model = xgb.XGBRegressor(
@@ -233,18 +265,18 @@ model = xgb.XGBRegressor(
     eval_metric=None,                   # Metrik på eval_set. None = følger objective (rmse). Fx 'mae', 'rmse', 'mape'
 
     # Antal træer og læringsrate
-    n_estimators=100,                   # Antal boosting-runder (træer)
-    learning_rate=0.3,                  # Bidrag pr. træ. Lavere (0.01-0.1) kræver flere træer, men generaliserer ofte bedre
+    n_estimators=800,                   # Antal boosting-runder (træer)
+    learning_rate=0.23,                  # Bidrag pr. træ. Lavere (0.01-0.1) kræver flere træer, men generaliserer ofte bedre
     early_stopping_rounds=None,         # Stop når eval_set ikke forbedres i N runder. Kræver eval_set i fit()
 
     # Træernes struktur
-    max_depth=6,                        # Maks. dybde. Højere = mere komplekse træer og større risiko for overfitting
+    max_depth=7,                        # Maks. dybde. Højere = mere komplekse træer og større risiko for overfitting
     max_leaves=0,                       # Maks. antal blade. 0 = ingen grænse. Mest relevant med grow_policy='lossguide'
-    min_child_weight=1,                 # Min. vægt i et blad (≈ antal rækker ved squarederror). Højere = mere forsigtig
+    min_child_weight=4,                 # Min. vægt i et blad (≈ antal rækker ved squarederror). Højere = mere forsigtig
     gamma=0,                            # Min. tabsreduktion for at splitte (alias min_split_loss). Højere = færre splits
     max_delta_step=0,                   # Loft over bladværdiernes størrelse. 0 = intet loft
     grow_policy='depthwise',            # 'depthwise' = niveau for niveau, 'lossguide' = bedste split først
-    tree_method='hist',                 # Split-søgning: 'hist', 'approx' eller 'exact'
+    tree_method='exact',                 # Split-søgning: 'hist', 'approx' eller 'exact'
     max_bin=256,                        # Bins pr. feature i histogrammet. Flere = finere splits, men langsommere
     num_parallel_tree=1,                # Træer pr. runde. >1 giver en boosted random forest
 
