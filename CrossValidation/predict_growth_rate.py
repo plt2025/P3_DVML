@@ -16,7 +16,7 @@ VAL_REGIONER = ['Region Nordjylland']
 NAVN_PÅ_RUN = 'beløb_alle_regioner'
 
 DATAFILER = {
-    'Beløb':   'data_atc3_20261120.parquet',
+    'Beløb':   'data_atc3_20261202.parquet',
     'Mængder': 'data_atc3_maengde_20261120.parquet',
 }
 
@@ -40,7 +40,7 @@ except NameError:
     project_root = Path.cwd()                                # Når koden køres interaktivt
 
 # Indlæs data
-df_tilskud = pd.read_parquet(project_root / "data" / "data_atc3_20261120.parquet")          # Tabel 1: beløb
+df_tilskud = pd.read_parquet(project_root / "data" / "data_atc3_20261202.parquet")          # Tabel 1: beløb
 df_mængde  = pd.read_parquet(project_root / "data" / "data_atc3_maengde_20261120.parquet")
 
 print("================= Dataframe df.head og .tail =====================", "\n", df_tilskud.head(5), df_tilskud.tail(5), "\n", "\n")
@@ -68,7 +68,17 @@ FEATURES = ['kendt_i_år', 'prisindeks']        # De kolonner modellen må bruge
 serie_key = ['område', 'atc3']
 pris_key = serie_key + ['mængdesalgsenhed']             # Til prisen: mængder lægges kun sammen inden for samme enhed
 
+# ======= Brugere lag-indstillinger =======
+brugere_lag = list(range(13))
 
+brugere_features = [
+    f'brugere_{n}_md_før' for n in brugere_lag
+]
+
+FEATURES = [
+    'kendt_i_år',
+    'prisindeks'
+] + brugere_features
 
 def lav_features(data, mængde, år, afskæringsmåned):
     
@@ -97,6 +107,20 @@ def lav_features(data, mængde, år, afskæringsmåned):
     # ======= Forrige måneds udgifter =========
     forrige = kendt[kendt['periode'] == sidste_kendte_mdr - 1].groupby(serie_key)['tilskud'].sum()
     X['forrige_måned'] = forrige.reindex(X.index, fill_value=0)
+
+    # ======= Brugere lag-features =========
+    for n in brugere_lag:
+        bruger_periode = sidste_kendte_mdr - n
+
+        brugere = (
+            kendt[kendt['periode'] == bruger_periode]
+            .groupby(serie_key)['brugere']
+            .sum(min_count=1)
+        )
+
+        X[f'brugere_{n}_md_før'] = (
+            brugere.reindex(X.index)
+        )
 
     # ======= Prisændring (fra mængdetabellen) =========
     m_kendt = mængde[mængde['periode'] <= sidste_kendte_mdr]
