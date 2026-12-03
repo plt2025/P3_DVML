@@ -265,7 +265,7 @@ model = xgb.XGBRegressor(
     feature_types=None,                 # Featuretyper: 'q' numerisk, 'c' kategorisk. None = læses fra data
 
     # Kategoriske features og manglende værdier
-    enable_categorical=True,            # Brug pandas category-kolonner direkte, uden one-hot
+    enable_categorical=False,            # Brug pandas category-kolonner direkte, uden one-hot
     max_cat_to_onehot=4,                # Features med færre kategorier end dette splittes med one-hot
     max_cat_threshold=64,               # Maks. antal kategorier i ét split
     missing=float('nan'),               # Værdien der tolkes som manglende. Modellen lærer selv hvilken vej den sendes
