@@ -6,7 +6,7 @@ import numpy as np
 # --------------------------------------------------
 # 1. HENT DATA
 # --------------------------------------------------
-TARGET = 'beløb'                 # 'vækst' = rest_året / rest_sidste_år, 'beløb' = rest_året i kroner
+TARGET = 'vækst'                 # 'vækst' = rest_året / rest_sidste_år, 'beløb' = rest_året i kroner
 
 # Regioner, fejlen måles på. Fejlen beregnes på deres samlede årsresultat
 VAL_REGIONER = ['Region Nordjylland']
