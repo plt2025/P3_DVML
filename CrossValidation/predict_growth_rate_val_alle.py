@@ -2,7 +2,10 @@ import pandas as pd
 from pathlib import Path
 import xgboost as xgb
 import numpy as np
+from sklearn.model_selection import GridSearchCV
 
+pd.set_option('display.max_columns', None)   # vis alle kolonner
+pd.set_option('display.width', 200)          # undgå linjeskift midt i tabellen
 
 # Fejlen måles for hver region for sig. REGIONER sættes i afsnit 2, når data er indlæst
 NAVN_PÅ_RUN = 'run43'
@@ -37,8 +40,8 @@ except NameError:
 df_tilskud = pd.read_parquet(project_root / "data" / "data_atc3_20261120.parquet")          # Tabel 1: beløb
 df_mængde  = pd.read_parquet(project_root / "data" / "data_atc3_maengde_20261120.parquet")
 
-print("================= Dataframe df.head og .tail =====================", "\n", df_tilskud.head(5), df_tilskud.tail(5), "\n", "\n")
-print("================= Dataframe mængde.head og .tail =====================", "\n", df_mængde.head(5), df_mængde.tail(5), "\n", "\n")
+#print("================= Dataframe df.head og .tail =====================", "\n", df_tilskud.head(5), df_tilskud.tail(5), "\n", "\n")
+#print("================= Dataframe mængde.head og .tail =====================", "\n", df_mængde.head(5), df_mængde.tail(5), "\n", "\n")
 
 # --------------------------------------------------
 # 2. OPDEL DATA
@@ -60,7 +63,7 @@ REGIONER = sorted(cv_tilskud['område'].unique())       # Alle regioner. Fejlen 
 # --------------------------------------------------
 # 2. FEATURES
 # --------------------------------------------------
-FEATURES = ['kendt_i_år', 'prisindeks', 'mængdevækst_3m']        # De kolonner modellen må bruge
+FEATURES = ['kendt_i_år', 'prisindeks']        # De kolonner modellen må bruge
 
 serie_key = ['område', 'atc3']
 pris_key = serie_key + ['mængdesalgsenhed']             # Til prisen: mængder lægges kun sammen inden for samme enhed
@@ -382,6 +385,8 @@ for (år, afskæringsmåned) in X_train_alle:              # Alle 9 folds
         med_i_træning = pd.Series(True, index=X_train.index)    # Alle rækker bruges
         y = y_train['rest_året']
 
+
+
     model.fit(X_train.loc[med_i_træning, FEATURES], y.loc[med_i_træning], sample_weight=vægt)
 
     # B. PROGNOSE FOR RESTEN AF ÅRET I KRONER (alle regioner)
@@ -475,24 +480,42 @@ print('\nResultat pr. fold og region')
 print(resultater_pr_fold_region[['område', 'år', 'måned', 'faktisk_mio', 'prognose_mio',
                                  'fejl_mio', 'fejl_%', 'fejl_naiv_mio', 'fejl_naiv_%']].round(2).to_string(index=False))
 
-# B. Fejlmål. Kolonnerne navngives efter det mål, gennemsnittet giver
+# B. Fejlmål
 fejlmål = pd.DataFrame({
     'område': resultater_pr_fold_region['område'],
     'måned': resultater_pr_fold_region['måned'],
     'MAE (mio. kr.)': resultater_pr_fold_region['fejl_mio'].abs(),
     'MAE naiv (mio. kr.)': resultater_pr_fold_region['fejl_naiv_mio'].abs(),
+    'RMSE (mio. kr.)': resultater_pr_fold_region['fejl_mio'] ** 2,
+    'RMSE naiv (mio. kr.)': resultater_pr_fold_region['fejl_naiv_mio'] ** 2,
     'MAPE (%)': resultater_pr_fold_region['fejl_%'].abs(),
     'MAPE naiv (%)': resultater_pr_fold_region['fejl_naiv_%'].abs(),
     'ME (mio. kr.)': resultater_pr_fold_region['fejl_mio'],
 })
 
-# Pr. region og prognosetidspunkt: gennemsnit over de tre valideringsår
+# Pr. region og prognosetidspunkt
 resultater_pr_region_måned = fejlmål.groupby(['område', 'måned']).mean()
+
+resultater_pr_region_måned['RMSE (mio. kr.)'] = np.sqrt(
+    resultater_pr_region_måned['RMSE (mio. kr.)']
+)
+resultater_pr_region_måned['RMSE naiv (mio. kr.)'] = np.sqrt(
+    resultater_pr_region_måned['RMSE naiv (mio. kr.)']
+)
+
 print('\nResultat pr. region og prognosetidspunkt (gennemsnit 2022–2024)')
 print(resultater_pr_region_måned.round(2))
 
 # Pr. prognosetidspunkt: gennemsnit over alle regioner og år
 resultater_pr_måned = fejlmål.drop(columns='område').groupby('måned').mean()
+
+resultater_pr_måned['RMSE (mio. kr.)'] = np.sqrt(
+    resultater_pr_måned['RMSE (mio. kr.)']
+)
+resultater_pr_måned['RMSE naiv (mio. kr.)'] = np.sqrt(
+    resultater_pr_måned['RMSE naiv (mio. kr.)']
+)
+
 print('\nResultat pr. prognosetidspunkt (gennemsnit over regioner og 2022–2024)')
 print(resultater_pr_måned.round(2))
 

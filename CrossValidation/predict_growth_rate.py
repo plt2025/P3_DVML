@@ -362,8 +362,8 @@ for (år, afskæringsmåned) in X_train_alle:              # Alle 9 folds
     prognose_år_model = kendt_total + prognose_rest[i_region].sum()                   # Kendt + modellens prognose for resten af året
     prognose_år_naiv = kendt_total + X_val.loc[i_region, 'rest_sidste_år'].sum()      # Kendt + resten af året som sidste år
 
-    fejl_model = prognose_år_model - faktisk_år                            # + = for højt, − = for lavt
-    fejl_naiv = prognose_år_naiv - faktisk_år
+    fejl_model = faktisk_år - prognose_år_model                            # + = for højt, − = for lavt
+    fejl_naiv = faktisk_år -prognose_år_naiv
 
     # D. BESKRIVELSE AF TRÆNINGSDATA
     # Fordelingen af vækstfaktoren i de rækker, modellen trænes på. Kun relevant ved vækst-target

@@ -7,8 +7,8 @@ import numpy as np
 # 1. HENT DATA
 # --------------------------------------------------
 DATAFILER = {
-    'Beløb':   'data_atc3_20261120.parquet',
-    'Mængder': 'data_atc3_maengde_20261120.parquet',
+    'Beløb':   'data_atc3_20261203.parquet',
+    'Mængder': 'data_atc3_maengde_20261203.parquet',
 }
 # Find projektmappen P3_DVML
 try:
@@ -17,8 +17,8 @@ except NameError:
     project_root = Path.cwd()                                # Når koden køres interaktivt
 
 # Indlæs data
-df     = pd.read_parquet(project_root / "data" / "data_atc3_20261120.parquet")          # Tabel 1: beløb
-mængde = pd.read_parquet(project_root / "data" / "data_atc3_maengde_20261120.parquet") 
+df     = pd.read_parquet(project_root / "data" / "data_atc3_20261203.parquet")          # Tabel 1: beløb
+mængde = pd.read_parquet(project_root / "data" / "data_atc3_maengde_20261203.parquet")
 
 # --------------------------------------------------
 # 2. OPDEL DATA
@@ -72,7 +72,11 @@ def lav_features(data, mængde, år, afskæringsmåned):
     # ======= Forrige måneds udgifter =========
     forrige = kendt[kendt['periode'] == grænse - 1].groupby(serie)['tilskud'].sum()
     X['forrige_måned'] = forrige.reindex(X.index, fill_value=0)
- 
+
+    # ======= Brugere i cutoff-måneden =========
+    brugere = i_år[i_år['periode'] == grænse].groupby(serie)['brugere_sum'].sum()
+    X['brugere_seneste'] = brugere.reindex(X.index, fill_value=0)
+
     # ======= Prisændring (fra mængdetabellen) =========
     m_kendt = mængde[mængde['periode'] <= grænse]
     m_rest_sidste_år = m_kendt[(m_kendt['år'] == år - 1) & (m_kendt['periode'].dt.month > afskæringsmåned)]
@@ -85,7 +89,7 @@ def lav_features(data, mængde, år, afskæringsmåned):
     kurv = kurv.dropna(subset=['til_dagens_pris'])
     s = kurv.groupby(level=serie)[['til_dagens_pris', 'tilskud']].sum()
     X['pris_ændring_alle'] = (s['til_dagens_pris'] / s['tilskud']).reindex(X.index)
- 
+
     X['år'] = år
     return X.reset_index()
 
@@ -187,7 +191,8 @@ for år in valYears:                             # 2022, 2023, 2024
 
         # Match features og målvariable på ATC3
         val_samlet = X_val.merge(y_val, on=gruppe, how='outer')
-        fyld = ['kendt_i_år', 'niveau', 'rest_sidste_år', 'kendt_i_år_minus_en', 'forrige_måned', 'rest_året']
+        fyld = ['kendt_i_år', 'niveau', 'rest_sidste_år', 'kendt_i_år_minus_en',
+                'forrige_måned', 'brugere_seneste', 'rest_året']
         val_samlet[fyld] = val_samlet[fyld].fillna(0)                        # var .fillna(0) på alle kolonner
 
         # Adskil features og målvariabel
@@ -236,13 +241,13 @@ model = xgb.XGBRegressor(
 
     # Antal træer og læringsrate
     n_estimators=1000,                   # Antal boosting-runder (træer)
-    learning_rate=0.03,                  # Bidrag pr. træ. Lavere (0.01-0.1) kræver flere træer, men generaliserer ofte bedre
+    learning_rate=0.2,                  # Bidrag pr. træ. Lavere (0.01-0.1) kræver flere træer, men generaliserer ofte bedre
     early_stopping_rounds=None,         # Stop når eval_set ikke forbedres i N runder. Kræver eval_set i fit()
 
     # Træernes struktur
     max_depth=6,                        # Maks. dybde. Højere = mere komplekse træer og større risiko for overfitting
     max_leaves=0,                       # Maks. antal blade. 0 = ingen grænse. Mest relevant med grow_policy='lossguide'
-    min_child_weight=1,                 # Min. vægt i et blad (≈ antal rækker ved squarederror). Højere = mere forsigtig
+    min_child_weight=2,                 # Min. vægt i et blad (≈ antal rækker ved squarederror). Højere = mere forsigtig
     gamma=0,                            # Min. tabsreduktion for at splitte (alias min_split_loss). Højere = færre splits
     max_delta_step=0,                   # Loft over bladværdiernes størrelse. 0 = intet loft
     grow_policy='depthwise',            # 'depthwise' = niveau for niveau, 'lossguide' = bedste split først
@@ -299,45 +304,60 @@ model = xgb.XGBRegressor(
     validate_parameters=True,           # Advar om parametre, der ikke bliver brugt
 )
 
+# Hyperparameter tuning
+lr_grid = [0.21,0.22,0.23,0.24,0.25,0.26,0.27,0.28,0.29]
 
-for (år, afskæringsmåned) in X_train_alle:              # Alle 9 folds
-    X_train = X_train_alle[(år, afskæringsmåned)]
-    y_train = y_train_alle[(år, afskæringsmåned)]
-    X_val = X_val_alle[(år, afskæringsmåned)]
-    y_val = y_val_alle[(år, afskæringsmåned)]
+tuning = {}                                              # Gemmer resultater pr. learning rate
+fejl_pr_rl = {}                                          # Gemmer alle 9 folds pr. learning rate
 
-    model.fit(X_train[FEATURES], y_train['rest_året'])     # Trænes forfra i hvert fold
-    pred = model.predict(X_val[FEATURES])
+for lr in lr_grid:                                       # Ydre loop: én learning rate ad gangen
+    model.set_params(learning_rate=lr)
+    fejl_lr = {}
 
-    # 5. EVALUERINGSMÅL
-    # Fejlen måles på Nordjyllands årsresultat ikke på de enkelte ATC3-grupper
+    for (år, afskæringsmåned) in X_train_alle:           # Indre loop: alle 9 folds
+        X_train = X_train_alle[(år, afskæringsmåned)]
+        y_train = y_train_alle[(år, afskæringsmåned)]
+        X_val = X_val_alle[(år, afskæringsmåned)]
 
-    # Facit hentes direkte fra data så det ikke afhænger af hvordan X_val og y_val er sat sammen
-    nordjylland = CV_DATA[
-        (CV_DATA['område'] == 'Region Nordjylland') &
-        (CV_DATA['år'] == år)
-    ]
+        model.fit(X_train[FEATURES], y_train['rest_året'])
+        pred = model.predict(X_val[FEATURES])
 
-    kendt_i_år = nordjylland[nordjylland['periode'].dt.month <= afskæringsmåned]['tilskud'].sum()  # Kendt forbrug til og med afskæringsmåned
-    årsresultat = nordjylland['tilskud'].sum()          # Faktisk forbrug i hele året
+        nordjylland = CV_DATA[
+            (CV_DATA['område'] == 'Region Nordjylland') &
+            (CV_DATA['år'] == år)
+        ]
+        kendt_i_år = nordjylland[nordjylland['periode'].dt.month <= afskæringsmåned]['tilskud'].sum()
+        årsresultat = nordjylland['tilskud'].sum()
 
-    årsprognose = kendt_i_år + pred.sum()               # Kendt forbrug + modellens gæt på resten af året
-    fejl = årsprognose - årsresultat                    # Positiv = for højt, negativ = for lavt
-    fejl_pct = fejl / årsresultat * 100
+        årsprognose = kendt_i_år + pred.sum()
+        fejl = årsprognose - årsresultat
 
-    fejl_alle[(år, afskæringsmåned)] = {
-        'årsprognose': årsprognose,
-        'årsresultat': årsresultat,
-        'fejl': fejl,
-        'fejl_pct': fejl_pct,
-    }
+        fejl_lr[(år, afskæringsmåned)] = {               # <- fejl_lr, ikke fejl_alle
+            'årsprognose': årsprognose,
+            'årsresultat': årsresultat,
+            'fejl': fejl,
+            'fejl_pct': fejl / årsresultat * 100,
+        }
 
+    # EFTER det indre loop: gennemsnit over de 9 folds
+    mae  = np.mean([abs(r['fejl']) for r in fejl_lr.values()]) / 1e6
+    mape = np.mean([abs(r['fejl_pct']) for r in fejl_lr.values()])
+    me   = np.mean([r['fejl'] for r in fejl_lr.values()]) / 1e6
 
-    print(år, afskæringsmåned,
-          '| Fejl:', round(fejl / 1e6, 1), 'mio. kr.',
-          '| Fejl:', round(fejl_pct, 2), '%')
+    tuning[lr] = {'MAE': mae, 'MAPE': mape, 'ME': me}
+    fejl_pr_lr[lr] = fejl_lr
+    print(f'learning_rate={lr:<5} | MAE: {mae:6.1f} mio. kr. | MAPE: {mape:5.2f} % | ME: {me:6.1f} mio. kr.')
 
+# EFTER det ydre loop: vælg bedste
+tuning_df = pd.DataFrame(tuning).T
+print('\n', tuning_df.round(2))
 
+bedste_lr = tuning_df['MAPE'].idxmin()
+print('\nBedste learning_rate:', bedste_lr)
+
+# Brug resultaterne fra den bedste learning rate videre i afsnit 6 og 7
+model.set_params(learning_rate=bedste_lr)                # Så logfilen i afsnit 7 viser den rigtige værdi
+fejl_alle = fejl_pr_lr[bedste_lr]                        # Afsnit 6 bruger fejl_alle
 
 # --------------------------------------------------
 # 6. SAMLET PR. PROGNOSETIDSPUNKT (2022-2024)
@@ -346,25 +366,22 @@ for (år, afskæringsmåned) in X_train_alle:              # Alle 9 folds
 opsummering = {}                                    # Gemmer MAE, MAPE og ME for hvert prognosetidspunkt
 
 for afskæringsmåned in cutoffs:
-
-    # Start med nul
     sum_absolut_fejl = 0
     sum_absolut_fejl_pct = 0
     sum_fejl = 0
 
-    for år in valYears:                             # 2022, 2023, 2024
+    for år in valYears:
         resultat = fejl_alle[(år, afskæringsmåned)]
 
-        sum_absolut_fejl = sum_absolut_fejl + abs(resultat['fejl'])               # Til MAE: fejl uden fortegn
-        sum_absolut_fejl_pct = sum_absolut_fejl_pct + abs(resultat['fejl_pct'])   # Til MAPE: procentfejl uden fortegn
-        sum_fejl = sum_fejl + resultat['fejl']                                    # Til ME: fejl med fortegn
+        sum_absolut_fejl += abs(resultat['fejl'])
+        sum_absolut_fejl_pct += abs(resultat['fejl_pct'])
+        sum_fejl += resultat['fejl']
 
-    # Del med antal år for at få gennemsnittet
     antal_år = len(valYears)
 
-    MAE = sum_absolut_fejl / antal_år / 1e6         # Gennemsnitlig absolut prognosefejl, mio. kr.
-    MAPE = sum_absolut_fejl_pct / antal_år          # Gennemsnitlig absolut procentfejl, %
-    ME = sum_fejl / antal_år / 1e6                  # Gennemsnitlig prognosefejl med fortegn, mio. kr.
+    MAE = sum_absolut_fejl / antal_år / 1e6
+    MAPE = sum_absolut_fejl_pct / antal_år
+    ME = sum_fejl / antal_år / 1e6
 
     opsummering[afskæringsmåned] = {'MAE': MAE, 'MAPE': MAPE, 'ME': ME}
 
@@ -372,8 +389,6 @@ for afskæringsmåned in cutoffs:
           '| MAE:', round(MAE, 1), 'mio. kr.',
           '| MAPE:', round(MAPE, 2), '%',
           '| ME:', round(ME, 1), 'mio. kr.')
-
-
 # --------------------------------------------------
 # 7. EKSPERIMENTLOG TIL LATEX (appendix)
 # --------------------------------------------------

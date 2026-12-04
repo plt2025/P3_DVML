@@ -146,7 +146,23 @@ df.loc[ugyldig_tp, 'tilskudsprocent'] = np.nan
 # Rensning: manglende tilskud, hvor egenbetaling = omsætning, er reelt 0 (intet tilskud udbetalt)
 df.loc[reelt0, ['tilskud', 'tilskud_per_indb', 'tilskudsprocent']] = 0
 
+# gør df klar til merge med df_forbrugere
+df = df.rename(columns={'atc_kode': 'atc5'})
+df['periode'] = df['dato'].dt.to_period('M')
 
+# Merge med df_forbrugere.
+df_forbrugere = pd.read_parquet("data/df_brugere.parquet")
+df = df.merge(
+    df_forbrugere,
+    on=['atc5', 'område', 'periode'],
+    how='left'
+)
+
+# clean 'brugere' kolonnen, da negative værdier skal ændres
+neg = df['brugere'] < 0
+print(neg.sum()) # 43453 værdier med -1 i 'brugere' kolonnen
+print(sorted(df.loc[neg, 'brugere'].unique())) # -1 som eneste negativ værdi i 'brugere' kolonnen
+df['brugere'] = df['brugere'].replace(-1, 2) # ændrer -1 til 2 i 'brugere' kolonnen
 
 # ============== GEM SOM PARQUET =============== #
 # ============================================================= #
@@ -162,7 +178,7 @@ df.loc[reelt0, ['tilskud', 'tilskud_per_indb', 'tilskudsprocent']] = 0
 
 
 # ATC3 = de første 4 tegn i ATC-koden (fx A10BA02 -> A10B)
-df['atc3'] = df['atc_kode'].str[:4]
+df['atc3'] = df['atc5'].str[:4]
 
  
 # ---------- Tabel 1: Sammenhængende tidsserier for beløb ---------- 
@@ -207,6 +223,19 @@ df_mængde = (
 df_mængde['år'] = df_mængde['dato'].dt.year
 df_mængde['periode'] = df_mængde['dato'].dt.to_period('M')
 df_mængde = df_mængde.drop(columns='dato')
+
+# ---------- Tilføj brugere (sum af ATC5-brugere pr. ATC3) ----------
+df_brugere_atc3 = (
+    df.groupby(['område', 'atc3', 'dato'], as_index=False)['brugere'].sum()
+      .rename(columns={'brugere': 'brugere_sum'})
+)
+df_atc3 = df_atc3.merge(
+    df_brugere_atc3,
+    on=['område', 'atc3', 'dato'],
+    how='left',
+    validate='one_to_one'
+)
+df_atc3['brugere_sum'] = df_atc3['brugere_sum'].fillna(0)
 
 
 # ============== GEM SOM PARQUET =============== #
