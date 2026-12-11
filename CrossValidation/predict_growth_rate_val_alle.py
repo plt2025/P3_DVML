@@ -12,8 +12,8 @@ pd.set_option('display.width', 200)          # undgå linjeskift midt i tabellen
 NAVN_PÅ_RUN = 'run43'
 
 DATAFILER = {
-    'Beløb':   'data_atc3_20261120.parquet',
-    'Mængder': 'data_atc3_maengde_20261120.parquet',
+    'Beløb':   'data_atc3_20261203.parquet',
+    'Mængder': 'data_atc3_maengde_20261203.parquet',
 }
 
 TARGET = 'vækst'                 # 'vækst' = rest_året / rest_sidste_år, 'beløb' = rest_året i kroner
@@ -38,8 +38,8 @@ except NameError:
     project_root = Path.cwd()                                # Når koden køres interaktivt
 
 # Indlæs data
-df_tilskud = pd.read_parquet(project_root / "data" / "data_atc3_20261120.parquet")          # Tabel 1: beløb
-df_mængde  = pd.read_parquet(project_root / "data" / "data_atc3_maengde_20261120.parquet")
+df_tilskud = pd.read_parquet(project_root / "data" / "data_atc3_20261203.parquet")          # Tabel 1: beløb
+df_mængde  = pd.read_parquet(project_root / "data" / "data_atc3_maengde_20261203.parquet")
 
 #print("================= Dataframe df.head og .tail =====================", "\n", df_tilskud.head(5), df_tilskud.tail(5), "\n", "\n")
 #print("================= Dataframe mængde.head og .tail =====================", "\n", df_mængde.head(5), df_mængde.tail(5), "\n", "\n")
@@ -155,6 +155,17 @@ def lav_features(data, mængde, år, afskæringsmåned):
         X['mængdevækst_3m_national'] = X.index.get_level_values('atc3').map(national)
     else:
         X['mængdevækst_3m_national'] = np.nan        # Forrige års måneder findes ikke i data (gælder kun 2021, januar)
+
+    # ======= Antal brugere: sidste kendte måned, lag 1 og lag 2 =========
+    for n, navn in [(0, 'brugere_lag0'), (1, 'brugere_lag1'), (2, 'brugere_lag2')]:
+        b = kendt[kendt['periode'] == sidste_kendte_mdr - n].groupby(serie_key)['brugere_sum'].sum()
+        X[navn] = b.reindex(X.index, fill_value=0)
+    
+    # ======= Tilskud: sidste kendte måned, lag 1 og lag 2 =========
+    for n, navn in [(0, 'tilskud_lag0'), (1, 'tilskud_lag1'), (2, 'tilskud_lag2')]:
+        b = kendt[kendt['periode'] == sidste_kendte_mdr - n].groupby(serie_key)['tilskud'].sum()
+        X[navn] = b.reindex(X.index, fill_value=0)
+    
     X['år'] = år
     return X.reset_index()
 
@@ -249,7 +260,7 @@ for år in validationYear:                             # 2022, 2023, 2024
 
         # Match features og målvariable på ATC3
         val_samlet = X_val.merge(y_val, on=primary_key, how='outer')
-        nul_kolonner = ['kendt_i_år', 'niveau', 'rest_sidste_år', 'kendt_i_år_minus_en', 'forrige_måned', 'rest_året']
+        nul_kolonner = ['kendt_i_år', 'niveau', 'rest_sidste_år', 'kendt_i_år_minus_en', 'brugere_lag0','brugere_lag1', 'brugere_lag2', 'forrige_måned', 'rest_året', 'tilskud_lag0', 'tilskud_lag1', 'tilskud_lag2']
         val_samlet[nul_kolonner] = val_samlet[nul_kolonner].fillna(0)                        # var .fillna(0) på alle kolonner
 
         # Adskil features og målvariabel
@@ -273,12 +284,12 @@ model = xgb.XGBRegressor(
     eval_metric=None,                   # Metrik på eval_set. None = følger objective (rmse). Fx 'mae', 'rmse', 'mape'
 
     # Antal træer og læringsrate
-    n_estimators=1000,                   # Antal boosting-runder (træer)
-    learning_rate=0.05,                 # Bidrag pr. træ. Lavere (0.01-0.1) kræver flere træer, men generaliserer ofte bedre
+    n_estimators=3000,                   # Antal boosting-runder (træer)
+    learning_rate=0.2,                 # Bidrag pr. træ. Lavere (0.01-0.1) kræver flere træer, men generaliserer ofte bedre
     early_stopping_rounds=None,         # Stop når eval_set ikke forbedres i N runder. Kræver eval_set i fit()
 
     # Træernes struktur
-    max_depth=3,                        # Maks. dybde. Højere = mere komplekse træer og større risiko for overfitting
+    max_depth=4,                        # Maks. dybde. Højere = mere komplekse træer og større risiko for overfitting
     max_leaves=0,                       # Maks. antal blade. 0 = ingen grænse. Mest relevant med grow_policy='lossguide'
     min_child_weight=1,                 # Min. vægt i et blad (≈ antal rækker ved squarederror). Højere = mere forsigtig
     gamma=0,                            # Min. tabsreduktion for at splitte (alias min_split_loss). Højere = færre splits
@@ -807,3 +818,10 @@ test_evalueringsmål = pd.DataFrame({
 
 print('\nEVALUERINGSMÅL – TEST 2025, REGION NORDJYLLAND')
 print(test_evalueringsmål.round(2).to_string(index=False))
+
+# relative RMSE
+relRMSE = (
+    np.sqrt((fejl_xgb ** 2).mean()) /
+    np.sqrt((fejl_naiv ** 2).mean())
+)
+print(f'\nrelRMSE: {relRMSE:.3f}')
