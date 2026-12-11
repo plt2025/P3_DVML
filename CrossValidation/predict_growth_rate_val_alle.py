@@ -2,7 +2,8 @@ import pandas as pd
 from pathlib import Path
 import xgboost as xgb
 import numpy as np
-from sklearn.model_selection import GridSearchCV
+from sklearn.model_selection import ParameterGrid
+from sklearn.base import clone
 
 pd.set_option('display.max_columns', None)   # vis alle kolonner
 pd.set_option('display.width', 200)          # undgå linjeskift midt i tabellen
@@ -56,8 +57,7 @@ cv_mængde = df_mængde[df_mængde['år'] < testYear].copy()
 test_tilskud = df_tilskud[df_tilskud['år'] == testYear].copy()     # Opret separat test data med observationer fra 2025
 
 REGIONER = sorted(cv_tilskud['område'].unique())       # Alle regioner. Fejlen måles for hver region for sig
-# REGIONER = ['Region Nordjylland']                    # Kun én region
-                                                        
+#REGIONER = ['Region Nordjylland']                    # Kun én region
 
 
 # --------------------------------------------------
@@ -74,27 +74,27 @@ pris_key = serie_key + ['mængdesalgsenhed']             # Til prisen: mængder 
 
 def mængdeindeks(mængde, perioder_nu, perioder_før, nøgle=None, gruppe=None):
     """Mængden i perioder_nu opgjort til prisen i perioder_før, divideret med tilskuddet i perioder_før.
- 
+
     1,00 = samme mængde som før. Prisændringer påvirker ikke tallet.
     nøgle:  kolonnerne, prisen beregnes pr. (standard: område, ATC3 og mængdesalgsenhed)
     gruppe: det niveau, der lægges sammen til (standard: område og ATC3, altså én værdi pr. serie)
     """
     nøgle = nøgle or pris_key
     gruppe = gruppe or serie_key
- 
+
     før = mængde[mængde['periode'].isin(perioder_før)].groupby(nøgle)[['tilskud', 'mængdesalg']].sum()
     før = før[(før['tilskud'] > 0) & (før['mængdesalg'] > 0)]
     mængde_nu = mængde[mængde['periode'].isin(perioder_nu)].groupby(nøgle)['mængdesalg'].sum()
     før['nu_til_før_pris'] = mængde_nu.reindex(før.index, fill_value=0) * før['tilskud'] / før['mængdesalg']
- 
+
     pr_gruppe = før.groupby(level=gruppe)[['nu_til_før_pris', 'tilskud']].sum()
     return pr_gruppe['nu_til_før_pris'] / pr_gruppe['tilskud']
 
 def lav_features(data, mængde, år, afskæringsmåned):
-    
+
     # Sidste kendte måned som månedsperiode - samme format som kolonnen 'periode'
     sidste_kendte_mdr = pd.Period(year=år, month=afskæringsmåned, freq='M')
-    
+
     kendt = data[data['periode'] <= sidste_kendte_mdr]          # Kun det der var kendt på tidspunktet
     i_år = kendt[kendt['år'] == år]
 
@@ -155,17 +155,8 @@ def lav_features(data, mængde, år, afskæringsmåned):
         X['mængdevækst_3m_national'] = X.index.get_level_values('atc3').map(national)
     else:
         X['mængdevækst_3m_national'] = np.nan        # Forrige års måneder findes ikke i data (gælder kun 2021, januar)
- 
-
-
-
-
-
-
-
     X['år'] = år
     return X.reset_index()
-
 
 
 # --------------------------------------------------
@@ -282,12 +273,12 @@ model = xgb.XGBRegressor(
     eval_metric=None,                   # Metrik på eval_set. None = følger objective (rmse). Fx 'mae', 'rmse', 'mape'
 
     # Antal træer og læringsrate
-    n_estimators=100,                   # Antal boosting-runder (træer)
-    learning_rate=0.3,                  # Bidrag pr. træ. Lavere (0.01-0.1) kræver flere træer, men generaliserer ofte bedre
+    n_estimators=1000,                   # Antal boosting-runder (træer)
+    learning_rate=0.05,                 # Bidrag pr. træ. Lavere (0.01-0.1) kræver flere træer, men generaliserer ofte bedre
     early_stopping_rounds=None,         # Stop når eval_set ikke forbedres i N runder. Kræver eval_set i fit()
 
     # Træernes struktur
-    max_depth=6,                        # Maks. dybde. Højere = mere komplekse træer og større risiko for overfitting
+    max_depth=3,                        # Maks. dybde. Højere = mere komplekse træer og større risiko for overfitting
     max_leaves=0,                       # Maks. antal blade. 0 = ingen grænse. Mest relevant med grow_policy='lossguide'
     min_child_weight=1,                 # Min. vægt i et blad (≈ antal rækker ved squarederror). Højere = mere forsigtig
     gamma=0,                            # Min. tabsreduktion for at splitte (alias min_split_loss). Højere = færre splits
@@ -306,7 +297,7 @@ model = xgb.XGBRegressor(
 
     # Regularisering
     reg_alpha=0,                        # L1 på bladværdier. Kan presse svage blade helt mod 0
-    reg_lambda=1,                       # L2 på bladværdier. Højere = mindre og mere stabile bladværdier
+    reg_lambda=0.1,                       # L2 på bladværdier. Højere = mindre og mere stabile bladværdier
 
     # Begrænsninger og feature-styring
     monotone_constraints=None,          # Tving retning pr. feature: 1 stigende, -1 faldende, 0 fri. Fx {'alder': 1}
@@ -315,7 +306,7 @@ model = xgb.XGBRegressor(
     feature_types=None,                 # Featuretyper: 'q' numerisk, 'c' kategorisk. None = læses fra data
 
     # Kategoriske features og manglende værdier
-    enable_categorical=True,            # Brug pandas category-kolonner direkte, uden one-hot
+    enable_categorical=False,            # Brug pandas category-kolonner direkte, uden one-hot
     max_cat_to_onehot=4,                # Features med færre kategorier end dette splittes med one-hot
     max_cat_threshold=64,               # Maks. antal kategorier i ét split
     missing=float('nan'),               # Værdien der tolkes som manglende. Modellen lærer selv hvilken vej den sendes
@@ -325,11 +316,11 @@ model = xgb.XGBRegressor(
     multi_strategy='one_output_per_tree',  # Ved flere targets: 'one_output_per_tree' eller 'multi_output_tree'
 
     # Dropout af træer (afløser booster='dart', som er udfaset). Slået fra, når rate_drop=0
-    rate_drop=0.0,                      # Andel af tidligere træer, der droppes pr. runde
-    skip_drop=0.0,                      # Sandsynlighed for at springe dropout over i en runde
-    one_drop=False,                     # True = drop altid mindst ét træ pr. runde
-    sample_type='uniform',              # Hvordan træer vælges til dropout: 'uniform' eller 'weighted'
-    normalize_type='tree',              # Hvordan nye træer vægtes efter dropout: 'tree' eller 'forest'
+    #rate_drop=0.0,                      # Andel af tidligere træer, der droppes pr. runde
+    #skip_drop=0.0,                      # Sandsynlighed for at springe dropout over i en runde
+    #one_drop=False,                     # True = drop altid mindst ét træ pr. runde
+    #sample_type='uniform',              # Hvordan træer vælges til dropout: 'uniform' eller 'weighted'
+    #normalize_type='tree',              # Hvordan nye træer vægtes efter dropout: 'tree' eller 'forest'
 
     # Kun med det tilhørende objective. Angiv kun den, der passer, ellers giver det en advarsel
     # huber_slope=1.0,                  # reg:pseudohubererror: hvor tabet går fra kvadratisk til lineært
@@ -349,6 +340,77 @@ model = xgb.XGBRegressor(
 resultater_pr_fold_region = []   # Én række pr. fold og region: nøgletal for regionens årsresultat
 prognoser_pr_gruppe = []         # Én tabel pr. fold: prognose og facit pr. ATC3-gruppe
 træning_pr_fold = []
+
+
+
+BRUG_TUNING = False  # True = grid search, False = manuelle parametre
+
+
+# Indsættelse kode til hyperparameter tuning
+model_base = model # Copy af model
+
+#Hyperparameter tuning på disse parametre
+param_grid = {
+    'gamma': [0, 0.1, 0.5, 1], # Høj værdi straffer antallet af blade
+    'reg_lambda': [0, 0.1, 0.5, 1], #  Høj værdi straffer blad-vægtene ud fra deres kvadrerede størrelse (hjælper med at reducere overfitting)
+    'learning_rate': [0.01, 0.05, 0.1, 0.2], # Læringsraten > 0
+    'n_estimators': [1000, 2000, 3000, 4000], # Antal træer
+    'max_depth': [3, 4, 5, 6] # Maks trædybde
+}
+
+
+def lav_træning(X_train, y_train):
+    if BRUG_MIN_BELØB: # True
+        mindste_beløb = MIN_BELØB  # Mindste beløb er 1000 kr.
+    else:
+        mindste_beløb = 0 # Mindste beløb er 0 kr.
+    med = X_train['rest_sidste_år'] > mindste_beløb # Træner kun på tidsrækker, som har et rest_sidste_år større end mindste_beløb
+    vægt = None
+    if BRUG_VÆGT: # True
+        b = X_train.loc[med, 'rest_sidste_år'] # Rækker i 'rest_sidste_år', som er større end mindste beløb er i X_train.
+        vægt = b / b.mean() # Vægten er 'rest_sidste_år' / gns af 'rest_sidste_år'
+    y = y_train['vækst'] if TARGET == 'vækst' else y_train['rest_året'] # Vælger vækst som target
+    return med, y, vægt # return rækker som er med i X_train, y_train og vægt
+
+bedste_params = {c: {} for c in cutoffs}  # {afskæringsmåned: bedste parametre}
+
+if BRUG_TUNING:
+    for c in cutoffs:    # {afskæringsmåned: bedste parametre}
+        scores = [] # liste for scoren for hver parameterkombination
+        for params in ParameterGrid(param_grid): # For hver kombination af parametre fra param_grid
+            fejl_pr_år = [] # liste for fejlene for én parameterkombination
+            for years in validationYear:
+                # Definere træningsdata og valideringsdata for et fold
+                X_tr, y_tr = X_train_alle[(years, c)], y_train_alle[(years, c)]
+                X_va = X_val_alle[(years, c)]
+
+                # function returnerer med, y, vægt
+                med, y, vægt = lav_træning(X_tr, y_tr)
+                m = clone(model_base).set_params(**params) # clone(model_base) er copy af model_base. set_params sætter hyperparametre på kopien.
+                m.fit(X_tr.loc[med, FEATURES], y.loc[med], sample_weight=vægt) # træner modellen
+
+                if TARGET == 'vækst':
+                    p_rest = m.predict(X_va[FEATURES]) * X_va['rest_sidste_år']
+                else:
+                    p_rest = m.predict(X_va[FEATURES])
+
+                # Fejl på årsniveau pr. region (samme mål som i resultater)
+                for region in REGIONER:
+                    i_reg = (X_va['område'] == region).values # Boolsk maske, der udvælger valideringsrækkerne for den aktuelle region
+                    region_i_år = cv_tilskud[(cv_tilskud['område'] == region) & (cv_tilskud['år'] == years)] # Faktiske tilskud for regionen i det valgte år
+                    kendt_total = region_i_år.loc[region_i_år['periode'].dt.month <= c, 'tilskud'].sum() # Summen af de kendte måneder
+                    faktisk = region_i_år['tilskud'].sum() # Faktiske samlede tilskud for hele året
+                    prog = kendt_total + np.asarray(p_rest)[i_reg].sum() # kendte + modellens forudsigelse af resten af året
+                    fejl_pr_år.append((faktisk - prog) ** 2) # Gem kvadreret fejl (prognose minus facit) for denne region og dette år
+            scores.append((np.sqrt(np.mean(fejl_pr_år)), params)) # for hvert år der valideres, tilføj gennemsnitet af fejl pr. år og hyperparametre
+
+        bedste_rmse, bedste = min(scores, key=lambda s: s[0])
+        bedste_params[c] = bedste
+        print(f"Cutoff {c}: bedste parametre {bedste} (RMSE {bedste_rmse/1e6:.2f} mio. kr.)")
+
+    else:
+        print("Hyperparametertuning deaktiveret. Manuelle parametre anvendes.")
+
 
 for (år, afskæringsmåned) in X_train_alle:              # Alle 9 folds
     X_train = X_train_alle[(år, afskæringsmåned)]
@@ -385,8 +447,7 @@ for (år, afskæringsmåned) in X_train_alle:              # Alle 9 folds
         med_i_træning = pd.Series(True, index=X_train.index)    # Alle rækker bruges
         y = y_train['rest_året']
 
-
-
+    model = clone(model_base).set_params(**bedste_params[afskæringsmåned]) # indkommenteres, hvis hyperparameter tuning laves
     model.fit(X_train.loc[med_i_træning, FEATURES], y.loc[med_i_træning], sample_weight=vægt)
 
     # B. PROGNOSE FOR RESTEN AF ÅRET I KRONER (alle regioner)
@@ -420,11 +481,11 @@ for (år, afskæringsmåned) in X_train_alle:              # Alle 9 folds
         prognose_år_model = kendt_total + prognose_rest[i_region].sum()                   # Kendt + modellens prognose for resten af året
         prognose_år_naiv = kendt_total + X_val.loc[i_region, 'rest_sidste_år'].sum()      # Kendt + resten af året som sidste år
 
-        fejl_model = prognose_år_model - faktisk_år                        # + = for højt, − = for lavt
-        fejl_naiv = prognose_år_naiv - faktisk_år
+        fejl_model = faktisk_år - prognose_år_model                     # - = for højt, + = for lavt
+        fejl_naiv = faktisk_år - prognose_år_naiv
 
         # Kontrol: årsprognosen skal være i samme størrelsesorden som facit
-        assert 0.5 < prognose_år_model / faktisk_år < 2, f'Urealistisk årsprognose: {region}, {år}, {afskæringsmåned}'
+        assert 0.5 < faktisk_år / prognose_år_model < 2, f'Urealistisk årsprognose: {region}, {år}, {afskæringsmåned}'
 
         resultater_pr_fold_region.append({
             'område': region,
@@ -457,7 +518,7 @@ for (år, afskæringsmåned) in X_train_alle:              # Alle 9 folds
     serier_i_fold['måned'] = afskæringsmåned
     serier_i_fold['prognose_rest'] = np.asarray(prognose_rest)
     serier_i_fold['faktisk_rest'] = y_val['rest_året'].values
-    serier_i_fold['residual'] = serier_i_fold['prognose_rest'] - serier_i_fold['faktisk_rest']   # + = for høj
+    serier_i_fold['residual'] =  serier_i_fold['faktisk_rest'] - serier_i_fold['prognose_rest']  # - = for høj
     serier_i_fold['loft'] = y_train['rest_året'].max()                                 # Højeste rest i træningen
     serier_i_fold['uden_for'] = X_val['kendt_i_år'] > X_train['kendt_i_år'].max()      # Input større end alt i træningen
     prognoser_pr_gruppe.append(serier_i_fold)
@@ -594,3 +655,155 @@ with pd.ExcelWriter(fil) as excel:                      # Én Excel-fil med fem 
     træning_pr_fold.to_excel(excel, sheet_name='Træning', index=False)
 
 print('Resultater gemt i', fil)
+
+# Afprøv færdige model på testdata (2025)
+
+# Data til og med 2025. Cutoff-filteret i løkken afgør, hvad der er kendt
+fuld_tilskud = df_tilskud[df_tilskud['år'] <= testYear].copy()
+fuld_mængde  = df_mængde[df_mængde['år'] <= testYear].copy()
+
+test_resultater = []
+test_prognoser = []
+
+for afskæringsmåned in cutoffs:
+    sidste_kendte_mdr = pd.Period(year=testYear, month=afskæringsmåned, freq='M')
+    kendt = fuld_tilskud[fuld_tilskud['periode'] <= sidste_kendte_mdr]
+
+    # ---------- TRÆNING: 2021-2024 ----------
+    afsluttede_år = kendt[(kendt['år'] >= FØRSTE_TRÆNINGSÅR) & (kendt['år'] < testYear)]
+
+    X_train = pd.concat([
+        lav_features(kendt, fuld_mængde, træningsår, afskæringsmåned)
+        for træningsår in range(FØRSTE_TRÆNINGSÅR, testYear)
+    ]).sort_values(primary_key, ignore_index=True)
+
+    y_train = (afsluttede_år[afsluttede_år['periode'].dt.month > afskæringsmåned]
+               .groupby(primary_key)['tilskud'].sum().reset_index(name='rest_året'))
+
+    train_samlet = X_train.merge(y_train, on=primary_key, how='left')
+    train_samlet['rest_året'] = train_samlet['rest_året'].fillna(0)
+    train_samlet['vækst'] = train_samlet['rest_året'] / train_samlet['rest_sidste_år']
+    if BRUG_KLIP:
+        train_samlet['vækst'] = train_samlet['vækst'].clip(upper=KLIP)
+
+    X_train = train_samlet.drop(columns=['rest_året', 'vækst'])
+    y_train = train_samlet[primary_key + ['vækst', 'rest_året']]
+
+    # ---------- TEST: 2025 ----------
+    skjult = fuld_tilskud[(fuld_tilskud['år'] == testYear) &
+                          (fuld_tilskud['periode'] > sidste_kendte_mdr)]
+    X_test = lav_features(kendt, fuld_mængde, testYear, afskæringsmåned)
+    y_test = skjult.groupby(primary_key)['tilskud'].sum().reset_index(name='rest_året')
+
+    test_samlet = X_test.merge(y_test, on=primary_key, how='outer')
+    nul_kolonner = ['kendt_i_år', 'niveau', 'rest_sidste_år', 'kendt_i_år_minus_en',
+                    'forrige_måned', 'rest_året']
+    test_samlet[nul_kolonner] = test_samlet[nul_kolonner].fillna(0) # indsætter 0 ved NaN i kolonnerne
+    X_test = test_samlet.drop(columns='rest_året')
+    y_test = test_samlet[primary_key + ['rest_året']]
+
+    assert X_train[primary_key].equals(y_train[primary_key])
+    assert X_test[primary_key].equals(y_test[primary_key])
+
+    # ---------- FIT (samme som i CV) ----------
+    mindste_beløb = MIN_BELØB if BRUG_MIN_BELØB else 0
+    med_i_træning = X_train['rest_sidste_år'] > mindste_beløb
+    vægt = None
+    if BRUG_VÆGT:
+        b = X_train.loc[med_i_træning, 'rest_sidste_år']
+        vægt = b / b.mean()
+
+    model_test = clone(model_base).set_params(**bedste_params[afskæringsmåned])    # utrænet model tunede hyperparametre
+    model_test.fit(X_train.loc[med_i_træning, FEATURES],
+                   y_train.loc[med_i_træning, 'vækst'],
+                   sample_weight=vægt)
+
+    prognose_rest = model_test.predict(X_test[FEATURES]) * X_test['rest_sidste_år']
+
+    # ---------- FEJL PR. REGION ----------
+    for region in REGIONER:
+        i_region = X_test['område'] == region
+        region_i_år = fuld_tilskud[(fuld_tilskud['område'] == region) & (fuld_tilskud['år'] == testYear)]
+        kendt_total = region_i_år.loc[region_i_år['periode'].dt.month <= afskæringsmåned, 'tilskud'].sum()
+        faktisk_år = region_i_år['tilskud'].sum()
+
+        prognose_model = kendt_total + prognose_rest[i_region].sum()
+        prognose_naiv = kendt_total + X_test.loc[i_region, 'rest_sidste_år'].sum()
+
+        test_resultater.append({
+            'område': region, 'år': testYear, 'måned': afskæringsmåned,
+            'faktisk_mio': faktisk_år / 1e6,
+            'prognose_mio': prognose_model / 1e6,
+            'fejl_mio': (faktisk_år - prognose_model) / 1e6,
+            'fejl_%': (faktisk_år -prognose_model) / faktisk_år * 100,
+            'fejl_naiv_mio': (faktisk_år- prognose_naiv) / 1e6,
+            'fejl_naiv_%': (faktisk_år - prognose_naiv) / faktisk_år * 100,
+        })
+
+    tmp = X_test[primary_key].copy()
+    tmp['måned'] = afskæringsmåned
+    tmp['prognose_rest'] = np.asarray(prognose_rest)
+    tmp['faktisk_rest'] = y_test['rest_året'].values
+    tmp['residual'] = tmp['faktisk_rest'] - tmp['prognose_rest']
+    test_prognoser.append(tmp)
+
+test_resultater = pd.DataFrame(test_resultater)
+test_prognoser = pd.concat(test_prognoser, ignore_index=True)
+
+
+# TEST 2025 – FAKTISK VS. FORUDSAGT - REGION NORDJYLLAND
+test_nordjylland = test_resultater[
+    test_resultater['område'] == 'Region Nordjylland'
+].copy()
+
+# Beregn naiv prognose ud fra faktisk værdi og naiv fejl
+test_nordjylland['naiv_mio'] = (
+    test_nordjylland['faktisk_mio']
+    + test_nordjylland['fejl_naiv_mio']
+)
+
+test_sammenligning = test_nordjylland[
+    ['måned', 'faktisk_mio', 'prognose_mio', 'naiv_mio']
+].rename(columns={
+    'måned': 'Prognosetidspunkt',
+    'faktisk_mio': 'Faktisk (mio. kr.)',
+    'prognose_mio': 'XGBoost (mio. kr.)',
+    'naiv_mio': 'Naiv (mio. kr.)'
+})
+
+print("\nTEST 2025 – REGION NORDJYLLAND")
+print(test_sammenligning.round(2).to_string(index=False))
+
+# EVALUERINGSMÅL REGION NORDJYLLAND – TEST 2025
+faktisk = test_nordjylland['faktisk_mio']
+
+# Fejl for XGBoost
+fejl_xgb = test_nordjylland['fejl_mio']
+
+# Fejl for baseline (naiv prognose)
+fejl_naiv = test_nordjylland['fejl_naiv_mio']
+
+# Beregn evalueringsmål for begge prognoser
+test_evalueringsmål = pd.DataFrame({
+    'Evalueringsmål': [
+        'MAE (mio. kr.)',
+        'RMSE (mio. kr.)',
+        'ME (mio. kr.)',
+        'MAPE (%)'
+    ],
+    'XGBoost': [
+        fejl_xgb.abs().mean(),
+        np.sqrt((fejl_xgb ** 2).mean()),
+        fejl_xgb.mean(),
+        (fejl_xgb.abs() / faktisk).mean() * 100
+    ],
+    'Baseline (naiv)': [
+        fejl_naiv.abs().mean(),
+        np.sqrt((fejl_naiv ** 2).mean()),
+        fejl_naiv.mean(),
+        (fejl_naiv.abs() / faktisk).mean() * 100
+    ]
+})
+
+print('\nEVALUERINGSMÅL – TEST 2025, REGION NORDJYLLAND')
+print(test_evalueringsmål.round(2).to_string(index=False))
