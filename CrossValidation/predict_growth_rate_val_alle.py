@@ -284,12 +284,12 @@ model = xgb.XGBRegressor(
     eval_metric=None,                   # Metrik på eval_set. None = følger objective (rmse). Fx 'mae', 'rmse', 'mape'
 
     # Antal træer og læringsrate
-    n_estimators=3000,                   # Antal boosting-runder (træer)
-    learning_rate=0.2,                 # Bidrag pr. træ. Lavere (0.01-0.1) kræver flere træer, men generaliserer ofte bedre
+    n_estimators=2000,                   # Antal boosting-runder (træer)
+    learning_rate=0.05,                 # Bidrag pr. træ. Lavere (0.01-0.1) kræver flere træer, men generaliserer ofte bedre
     early_stopping_rounds=None,         # Stop når eval_set ikke forbedres i N runder. Kræver eval_set i fit()
 
     # Træernes struktur
-    max_depth=4,                        # Maks. dybde. Højere = mere komplekse træer og større risiko for overfitting
+    max_depth=6,                        # Maks. dybde. Højere = mere komplekse træer og større risiko for overfitting
     max_leaves=0,                       # Maks. antal blade. 0 = ingen grænse. Mest relevant med grow_policy='lossguide'
     min_child_weight=1,                 # Min. vægt i et blad (≈ antal rækker ved squarederror). Højere = mere forsigtig
     gamma=0,                            # Min. tabsreduktion for at splitte (alias min_split_loss). Højere = færre splits
