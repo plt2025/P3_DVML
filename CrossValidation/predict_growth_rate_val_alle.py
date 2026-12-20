@@ -770,7 +770,7 @@ test_nordjylland = test_resultater[
 # Beregn naiv prognose ud fra faktisk værdi og naiv fejl
 test_nordjylland['naiv_mio'] = (
     test_nordjylland['faktisk_mio']
-    + test_nordjylland['fejl_naiv_mio']
+    - test_nordjylland['fejl_naiv_mio']         # 'fejl_naiv_mio': (faktisk_år - prognose_naiv) / 1e6
 )
 
 test_sammenligning = test_nordjylland[
