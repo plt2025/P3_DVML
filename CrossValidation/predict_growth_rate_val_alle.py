@@ -595,7 +595,7 @@ print(resultater_pr_måned.round(2))
 prognoser_pr_gruppe = pd.concat(prognoser_pr_gruppe, ignore_index=True)
 residual_tabel = prognoser_pr_gruppe.pivot_table(index=['område', 'atc3'], columns=['år', 'måned'], values='residual', aggfunc='sum') / 1e6
 største = residual_tabel.abs().sum(axis=1).nlargest(10).index
-print('\nFejl pr. region og ATC3-gruppe (mio. kr.), + = for høj, − = for lav')
+print('\nFejl pr. region og ATC3-gruppe (mio. kr.), + = for lav, − = for høj')
 print(residual_tabel.loc[største].round(2))
 
 træning_pr_fold = pd.concat(træning_pr_fold, ignore_index=True)
